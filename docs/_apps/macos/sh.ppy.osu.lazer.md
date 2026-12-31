@@ -52,6 +52,33 @@ reports:
     level: 1
     source: body
     notes: The bundled native library and ICU locale lookups work. Startup still crashes before a window opens.
+  - pr: 1308
+    date: 2026-12-31
+    perry: "5f18478e"
+    platform: macos
+    cpu: x86_64
+    app_version: "2026.1223.1-lazer"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1680x1050"
+    env:
+      - "PERRY_SWIFT_RUNTIME=<perry-swift-runtime-x86_64>"
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "PERRY_BITMAP_RENDERER=cairo"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "SDL_AUDIO_DRIVER=dummy"
+      - "LIBGL_ALWAYS_SOFTWARE=1"
+      - "PERRY_NATIVE_FRAMEWORKS=off"
+      - "PERRY_APPKIT_TRACE=1"
+      - "SDL_AUDIODRIVER=dummy"
+      - "ALSOFT_DRIVERS=null"
+      - "OPENBLAS_NUM_THREADS=1"
+      - "LP_NUM_THREADS=2"
+    level: 3
+    source: body
+    notes: Windowed OpenGL reaches first-run setup and the main menu. The default Metal path stops at functionConstantsDictionary and gameplay remains untested.
 ---
 
 ### Intel launch
@@ -95,3 +122,48 @@ The offline game still exited with signal 11 before displaying a window.
 With `DOTNET_ReadyToRun=0`, the managed stack included
 `osu.Desktop.Program.Main` and reported an unhandled
 `ArgumentNullException` at `System.Threading.Monitor.Enter`.
+
+### Intel graphics startup in #1308
+
+I tested the official 2026.1223.1-lazer Intel Mac release offline in
+an isolated network namespace. Build PerryAccelerate with OpenBLAS
+and use the AppKit provider with `PERRY_NATIVE_FRAMEWORKS=off`. A run
+with native frameworks selected stopped at the Carbon keyboard lookup
+`TISCopyCurrentKeyboardLayoutInputSource`.
+
+For the OpenGL run I created a fresh home and set these values in
+`~/Library/Application Support/osu/framework.ini` before launch.
+
+```ini
+Renderer = OpenGL
+WindowMode = Windowed
+VolumeUniversal = 0
+```
+
+Before the vImage change the process exited 139. A .NET performance
+map placed the fault in RawCachingGlyphStore.createCachedPageInfo.
+The texture loader queries vImageBuffer_Init with kvImageNoAllocate.
+Perry returned the total byte count, which need not be a valid
+alignment. It now clears the data pointer and returns the 16-byte
+alignment used for row padding. The font cache populated and the
+first-run language picker rendered. Escape dismissed the setup screen.
+
+The default Metal path is still blocked. Veldrid previously aborted
+on setTextureUsage:. The selector now updates the same value as
+setUsage:. Metal initialized and compiled shaders, then stopped at
+the missing selector functionConstantsDictionary on _MTLFunction.
+
+The Intel metal_texture_usage and vimage_buffer_alignment fixtures
+went from exits 134 and 1 to zero in strict mode. The existing remap
+and unwind checks also passed. The osu_native fixture passed in normal
+mode. Strict loading of libSystem.Native.dylib still reports _connectx.
+
+On a second OpenGL launch with the same profile I dismissed setup
+and clicked the central logo. The menu showed Settings, Play, Edit,
+Browse and Exit, with the guest account panel open. Both launches
+used a private X11 display and software rendering. The first run
+ended at the test timeout. Gameplay, audio, sign-in and online
+features remain untested. Level 3.
+
+Command-Q requested the exit confirmation dialog on the second run.
+The test did not confirm it, so a clean exit is unverified.
