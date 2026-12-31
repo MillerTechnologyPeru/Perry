@@ -1759,6 +1759,28 @@ open class NSTextView: NSText {
     @ObjCMethod("moveToBeginningOfDocumentAndModifySelection:") func moveToDocumentStartExtending(_ s: NSObject?) { moveInsertionPoint(to: 0, extending: true) }
     @ObjCMethod("moveToEndOfDocumentAndModifySelection:") func moveToDocumentEndExtending(_ s: NSObject?) { moveInsertionPoint(to: Int.max, extending: true) }
 
+    @ObjCMethod("transpose:")
+    func transpose(_ sender: NSObject?) {
+        guard editable, selectedRange.length == 0, selectedRange.location > 0 else { return }
+        let text = string
+        let units = text.utf16
+        guard selectedRange.location <= units.count else { return }
+        let offset = units.index(units.startIndex, offsetBy: Int(selectedRange.location))
+        guard let caret = offset.samePosition(in: text) else { return }
+
+        // At the end of a paragraph swap the preceding pair, keeping
+        // the paragraph separator in place.
+        let right = caret == text.endIndex || text[caret].isNewline ? text.index(before: caret) : caret
+        guard right != text.startIndex, !text[right].isNewline else { return }
+        let left = text.index(before: right)
+        guard !text[left].isNewline else { return }
+        let start = left.utf16Offset(in: text)
+        let end = text.index(after: right).utf16Offset(in: text)
+        let range = NSRange(location: UInt(start), length: UInt(end - start))
+        let swapped = String(text[right]) + String(text[left])
+        insert(NSObject(objCReturnValue: swapped.objCReturnValue()), replacing: range)
+    }
+
     @ObjCMethod("deleteBackward:") func deleteBackward(_ s: NSObject?) { deleteTo(steppedOneCharacter(left: true)) }
     @ObjCMethod("deleteForward:") func deleteForward(_ s: NSObject?) { deleteTo(steppedOneCharacter(left: false)) }
     @ObjCMethod("deleteWordBackward:") func deleteWordBackward(_ s: NSObject?) { deleteTo(word(from: movingEnd, forward: false)) }
@@ -2305,7 +2327,10 @@ open class NSTextView: NSText {
         case 0xD, 0x3: action = "insertNewline:"
         case 0x9: action = shift ? "insertBacktab:" : "insertTab:"
         case 0x19: action = "insertBacktab:"
-        default: break
+        default:
+            if KeyBindings.command(keyCode: event.keyCode, flags: flags) == "transpose:" {
+                action = "transpose:"
+            }
         }
         if let action {
             if Send.responds(objcObject, action) { Send.void(objcObject, action, objcObject) }
