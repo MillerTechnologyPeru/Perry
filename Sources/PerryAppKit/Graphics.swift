@@ -2491,6 +2491,60 @@ open class NSBezierPath: NSObject {
     @ObjCMethod("flatness") func pathFlatness() -> CGFloat { flatness }
     @ObjCMethod("setFlatness:") func setFlatness(_ value: CGFloat) { flatness = value }
 
+    @ObjCMethod("bezierPathByReversingPath")
+    final func reversedPath() -> NSBezierPath {
+        // Reverse each contour independently, keeping its close at the end.
+        enum Segment {
+            case line(CGPoint)
+            case curve(CGPoint, CGPoint, CGPoint)
+        }
+        let result = NSBezierPath()
+        copyDrawingAttributes(to: result)
+        var segments: [Segment] = []
+        var start = CGPoint.zero
+        var current = CGPoint.zero
+        var active = false
+        func finish() {
+            guard active else { return }
+            result.move(to: current)
+            for segment in segments.reversed() {
+                switch segment {
+                case let .line(point): result.line(to: point)
+                case let .curve(point, a, b): result.curve(to: point, controlPoint1: a, controlPoint2: b)
+                }
+            }
+            segments.removeAll(keepingCapacity: true)
+            active = false
+        }
+
+        var points = [CGPoint](repeating: .zero, count: 3)
+        for index in 0..<elementCount() {
+            switch element(at: index, associatedPoints: &points) {
+            case 0:
+                finish()
+                start = points[0]
+                current = start
+                active = true
+            case 1:
+                segments.append(.line(current))
+                current = points[0]
+                active = true
+            case 2:
+                // The old start becomes the destination and the handles swap.
+                segments.append(.curve(current, points[1], points[0]))
+                current = points[2]
+                active = true
+            case 3 where active:
+                finish()
+                result.closePath()
+                current = start
+            default: break
+            }
+        }
+        finish()
+        return result
+    }
+
     @ObjCMethod("bezierPathByFlatteningPath")
     func flattened() -> NSBezierPath {
         let result = NSBezierPath()
