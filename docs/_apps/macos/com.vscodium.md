@@ -936,6 +936,34 @@ reports:
     level: 3
     source: body
     notes: The project watcher stayed running. Explorer showed new files, Find in Files found three matches and Quick Open loaded a nested file. The open tab stayed stale after an external replacement.
+  - pr: 1242
+    date: 2026-12-31
+    perry: "c9524721"
+    platform: macos
+    cpu: x86_64
+    app_version: "1.143.17232"
+    hardware: x86_64 cloud VM
+    os: Debian 13
+    resolution: "1280x800"
+    env:
+      - "PERRY_OS_VERSION=14.5"
+      - "PERRY_URL_BLOCK_WRITES=https://,http://"
+      - "SDL_VIDEO_DRIVER=x11"
+      - "SDL_RENDER_DRIVER=software"
+      - "PERRY_APPKIT_TRACE=0"
+      - "PERRY_BITMAP_RENDERER=cairo"
+    args:
+      - "--disable-extensions"
+      - "--disable-gpu"
+      - "--disable-remote-core-animation"
+      - "--no-sandbox"
+      - "--user-data-dir=<temporary profile>"
+      - "--skip-welcome"
+      - "--skip-release-notes"
+      - "Project"
+    level: 3
+    source: body
+    notes: After startup, the clean project tab reloaded in-place edits and two atomic replacements. The next save preserved both lines. Startup stalls can still leave stale text.
 ---
 
 Electron previously stopped during window initialization when it looked up swipeWithEvent: on the parent of the content view. With a frame view in place, the menu bar, Restricted Mode banner, file tab, breadcrumbs and status bar appeared. Typing and pressing Command-S while the tab was loading left the test file unchanged. A separate run without --disable-gpu showed an unresponsive window alert.
@@ -1648,3 +1676,38 @@ not suppress writes and renames in Notes. The test covers new and
 existing directories across restarts. Changing exclusions on a running
 stream recreates its watches, so events during that transition may be
 lost.
+
+### Parcel watcher updates in #1242
+
+The Intel build bundles a native Parcel watcher. Run
+`Scripts/test-vscodium-watcher.cjs` through the application's executable
+with `ELECTRON_RUN_AS_NODE=1` to exercise it directly. The test waits
+for an in-place update before renaming a different file over that path.
+The second file has a distinct modification time because Parcel can
+suppress notifications with matching timestamps.
+
+With only the file-event change, the first update timed out. With only
+the run-loop change, the first update arrived but Parcel classified the
+replacement as a creation. With both changes, three consecutive runs
+reported updates for both operations. The Intel `fsevents_runloop`
+fixture also distinguishes a replacement from an ordinary rename.
+
+An unbounded background loop that ran an initial block now allows up
+to 100 ms for the first source to arrive. A slower registration can
+still miss that window. The file-event provider tracks up to 65,536
+names per stream. Untracked destinations receive the ordinary rename
+flag. An inotify overflow discards the name cache until restart.
+
+In an offline project I waited for extension initialization in Restricted
+Mode and opened Notes/south.txt with Command-P. An external in-place
+edit changed Cedar trail to River path in the open tab. Renaming next.txt
+over south.txt changed the line to Oak trail. Repeating that operation
+with Elm trail also updated the tab despite the identical byte count.
+I clicked at the end of the line, typed “ east” and pressed Command-S.
+The file matched Elm trail east and Cedar grove on separate lines with
+the final newline intact.
+
+Other launches stalled during initialization. When opening the project
+and file together in a separate profile, the tab stayed stale after an
+external edit. This test used a clean tab and does not address conflicts
+with unsaved edits or establish that all startup stalls are resolved.

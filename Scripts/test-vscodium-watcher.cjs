@@ -1,0 +1,60 @@
+// ELECTRON_RUN_AS_NODE=1 perry /path/to/VSCodium.app/Contents/MacOS/VSCodium /absolute/path/to/test-vscodium-watcher.cjs
+// Test the Intel app's bundled Parcel watcher without loading the editor.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const watcher = require(path.resolve(path.dirname(process.execPath),
+    '../Resources/app/node_modules.asar.unpacked/@parcel/watcher/build/Release/watcher.node'));
+
+async function test() {
+    const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'perry-watch-'));
+    const target = path.join(dir, 'south.txt');
+    const temp = path.join(dir, 'next.txt');
+    const options = {backend: 'fs-events'};
+    let pending;
+    function receive(error, events) {
+        if (error) return pending?.reject(error);
+        for (const event of events) {
+            if (event.path === target) pending?.resolve(event.type);
+        }
+    }
+    async function check(label, change) {
+        let timer;
+        try {
+            const type = await new Promise((resolve, reject) => {
+                pending = {resolve, reject};
+                timer = setTimeout(() => reject(new Error(label + ' timed out')), 5000);
+                change();
+            });
+            assert.equal(type, 'update', label);
+            console.log('PASS', label);
+        } finally {
+            pending = undefined;
+            clearTimeout(timer);
+        }
+    }
+    try {
+        fs.writeFileSync(target, 'Cedar');
+        await watcher.subscribe(dir, receive, options);
+        try {
+            await check('in-place edit', () => fs.appendFileSync(target, ' grove'));
+            await check('atomic replacement', () => {
+                fs.writeFileSync(temp, 'Oak trail');
+                // Parcel suppresses equal mtimes even when the inode changes.
+                const next = new Date(fs.statSync(target).mtimeMs + 2000);
+                fs.utimesSync(temp, next, next);
+                fs.renameSync(temp, target);
+            });
+        } finally {
+            await watcher.unsubscribe(dir, receive, options);
+        }
+    } finally {
+        fs.rmSync(dir, {recursive: true, force: true});
+    }
+}
+
+test().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

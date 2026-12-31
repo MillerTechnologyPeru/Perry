@@ -57,8 +57,14 @@ final class RunLoopState {
 
     /// An input source added or removed: one of another library's, such as
     /// an audio queue's on the run loop its app names.
-    func addSource() { locked { ports += 1 } }
-    func removeSource() { locked { ports = max(0, ports - 1) } }
+    func addSource() {
+        locked { ports += 1 }
+        wakeUp()
+    }
+    func removeSource() {
+        locked { ports = max(0, ports - 1) }
+        wakeUp()
+    }
 
     /// Whether the loop is asleep, waiting for a source, timer or wake-up.
     var isWaiting: Bool { locked { waiting } }
@@ -252,8 +258,18 @@ final class RunLoopState {
         var drainedLastPass = true
         // Timers due together fire after one wake-up.
         var firedLastPass = false
+        var firstPass = true
+        var registrationDeadline: Double?
         while true {
-            if runBlocks(), returnAfterSourceHandled {
+            let handled = runBlocks()
+            // A worker can announce its loop in the initial block and let
+            // another thread install the first source. Allow one bounded
+            // handoff on an unbounded run, never on a poll or timed run.
+            if firstPass && handled && !limit.isFinite && !isMain && waitWhenEmpty == nil {
+                registrationDeadline = absoluteTimeNow() + 0.1
+            }
+            firstPass = false
+            if handled, returnAfterSourceHandled {
                 // A block may enqueue another block on every pass. AppKit
                 // polls with returnAfterSourceHandled, so give the main
                 // queue a turn before returning, just as we do for timers.
@@ -308,7 +324,12 @@ final class RunLoopState {
                 // main one) waits for it, as Darwin's does; one with
                 // nothing to wait for is finished. One that waited its
                 // time out has timed out, as on Darwin.
-                guard waitWhenEmpty ?? (isMain || locked { ports > 0 }) else { return .finished }
+                guard waitWhenEmpty ?? (isMain || locked { ports > 0 }) else {
+                    guard let deadline = registrationDeadline, now < deadline else { return .finished }
+                    wait(until: deadline)
+                    continue
+                }
+                registrationDeadline = nil
                 if now >= limit { return .timedOut }
                 wait(until: limit)
                 firedLastPass = false
