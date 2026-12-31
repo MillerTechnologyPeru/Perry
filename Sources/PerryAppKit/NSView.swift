@@ -564,7 +564,13 @@ open class NSView: NSResponder {
     }
 
     @ObjCMethod("nextKeyView") func viewNextKeyView() -> NSObject? { nextKeyView }
-    @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) { primitiveSetNextKeyView(view) }
+    @ObjCMethod("setNextKeyView:") func setNextKeyView(_ view: NSObject?) {
+        if let old = nextKeyView?.as(NSView.self), old.previousKeyViewReference.object == objcObject {
+            old.primitiveSetPreviousKeyView(nil)
+        }
+        primitiveSetNextKeyView(view)
+        view?.as(NSView.self)?.primitiveSetPreviousKeyView(self)
+    }
     @ObjCMethod("_primitiveSetNextKeyView:")
     final func primitiveSetNextKeyView(_ view: NSObject?) { nextKeyViewReference.object = view?.objcObject }
     @ObjCMethod("_primitiveSetPreviousKeyView:")
@@ -673,9 +679,23 @@ open class NSView: NSResponder {
     }
 
     @ObjCMethod("canDraw") func canDraw() -> Bool { windowObject != nil }
-    @ObjCMethod("canBecomeKeyView") func canBecomeKeyView() -> Bool { Send.bool(objcObject, "acceptsFirstResponder") && !hidden }
+    @ObjCMethod("canBecomeKeyView") func canBecomeKeyView() -> Bool { Send.bool(objcObject, "acceptsFirstResponder") && !isHiddenOrHasHiddenAncestor() }
     @ObjCMethod("previousKeyView") func previousKeyView() -> NSObject? { previousKeyViewReference.object.map { NSObject($0) } }
-    @ObjCMethod("nextValidKeyView") func nextValidKeyView() -> NSObject? { nextKeyView }
+    @ObjCMethod("nextValidKeyView") func nextValidKeyView() -> NSObject? { validKeyView(following: "nextKeyView") }
+    @ObjCMethod("previousValidKeyView") final func previousValidKeyView() -> NSObject? { validKeyView(following: "previousKeyView") }
+
+    // A key loop can lead back to its starting view, or cycle through
+    // ineligible views without ever coming back to the start.
+    private final func validKeyView(following selector: String) -> NSObject? {
+        var seen: Set<UnsafeMutableRawPointer> = []
+        var current = objcObject
+        while let view = Send.object(current, selector), seen.insert(view).inserted {
+            if Send.bool(view, "canBecomeKeyView") { return NSObject(view) }
+            current = view
+        }
+        return nil
+    }
+
     @ObjCMethod("setKeyboardFocusRingNeedsDisplayInRect:") func setKeyboardFocusRingNeedsDisplay(in rect: CGRect) {}
     @ObjCClassMethod("defaultFocusRingType") static func defaultFocusRingType() -> UInt { 0 }
     @ObjCMethod("focusRingType") func focusRingType() -> UInt { 0 }

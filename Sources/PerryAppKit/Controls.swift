@@ -1088,11 +1088,7 @@ open class NSTextField: NSControl {
             // Tab ends editing for the next key view, Shift-Tab the one
             // before, as the field editor makes the window do.
             let forward = typed == "\t" && event.modifierFlags & ModifierFlags.shift == 0
-            if forward, let next = nextKeyView {
-                _ = window?.makeFirstResponder(next)
-            } else if let window {
-                window.selectKeyView(forward: forward, from: self)
-            }
+            window?.selectKeyView(forward: forward, from: self)
             return
         case "\u{1b}":
             // Give a dialog's Cancel button its shortcut while the field edits.

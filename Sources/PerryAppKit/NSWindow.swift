@@ -2578,12 +2578,17 @@ open class NSWindow: NSResponder {
     /// The keyboard to the key view after (or before) `start`, the first
     /// responder's view by default, round the loop.
     func selectKeyView(forward: Bool, from start: NSView? = nil) {
+        let responder = start ?? firstResponderObject.flatMap { NSObject($0).as(NSView.self) }
+        if let responder, let linked = Send.object(responder.objcObject, forward ? "nextValidKeyView" : "previousValidKeyView"),
+           let target = NSObject(linked).as(NSView.self), target.windowObject == objcObject,
+           makeFirstResponder(target) { return }
+
         let views = keyViews()
         if Trace.enabled { Trace.log("window \(windowNumber): key views \(views.map { $0.describedByObject() ?? "?" })") }
         guard !views.isEmpty else { return }
         // The view that has the keyboard, or the one holding its responder
         // (a field editor in a text field).
-        var current = start ?? firstResponderObject.flatMap { NSObject($0).as(NSView.self) }
+        var current = responder
         var index: Int?
         while let view = current, index == nil {
             index = views.firstIndex { $0.objcObject == view.objcObject }
