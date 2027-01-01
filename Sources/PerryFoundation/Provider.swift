@@ -82,6 +82,8 @@ enum Conformances {
         ("NSCharacterSet", ["NSCopying", "NSMutableCopying", "NSSecureCoding"]),
         ("NSLocale", ["NSCopying", "NSSecureCoding"]),
         ("NSTimeZone", ["NSCopying", "NSSecureCoding"]),
+        ("NSCalendar", ["NSCopying", "NSSecureCoding"]),
+        ("NSDateComponents", ["NSCopying", "NSSecureCoding"]),
         ("NSError", ["NSCopying", "NSSecureCoding"]),
         ("NSNull", ["NSCopying", "NSSecureCoding"]),
         ("NSEnumerator", ["NSFastEnumeration"]),
