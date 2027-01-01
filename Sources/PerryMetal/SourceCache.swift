@@ -13,6 +13,8 @@ import Synchronization
 //   <key>.metallib         what Scripts/compile-metal-sources.sh built from
 //                          it on a Mac, which is used when it is there
 //   <key>.perry<n>.metallib  what PerryShaderCompiler's version n built
+//   <key>-<hash>.perry<n>.metallib  the same with function constants' values,
+//                          which Perry's compiler builds in
 //   header-<hash>.{h,pch}  PerryShaderCompiler's header, precompiled
 //
 // With PERRY_METAL_WAIT set to a number of seconds, a source that cannot be
@@ -22,7 +24,8 @@ import Synchronization
 
 enum SourceCache {
     enum Result {
-        case compiled([UInt8])
+        /// `here`: by Perry, which builds function constants' values in.
+        case compiled([UInt8], here: Bool)
         /// Where the source was written, and why it was not compiled.
         case missing(String, String)
     }
@@ -57,15 +60,19 @@ enum SourceCache {
     static func library(for source: String, _ options: ShaderOptions) -> Result {
         let text = text(source, options), bytes = Array(text.utf8)
         let base = directory + "/" + key(bytes)
-        let own = base + ".perry\(ShaderCompiler.version).metallib"
-        if let library = readFile(base + ".metallib") ?? readFile(own) { return .compiled(library) }
+        let values = options.constants.map { "\($0.name ?? "#\($0.index ?? 0)")=\($0.value)" }.sorted().joined(separator: ";")
+        let own = base + (values.isEmpty ? "" : "-" + key(Array(values.utf8))) + ".perry\(ShaderCompiler.version).metallib"
+        if values.isEmpty, let library = readFile(base + ".metallib") { return .compiled(library, here: false) }
+        if let library = readFile(own) { return .compiled(library, here: true) }
         let path = base + ".metal"
         if access(path, F_OK) != 0 { store(bytes, path) }
         let reason: String
         do throws(ShaderCompiler.Failure) {
-            let library = try ShaderCompiler.compile(text, ShaderOptions(fastMath: options.fastMath), cache: directory)
+            var options = options
+            options.macros = []
+            let library = try ShaderCompiler.compile(text, options, cache: directory)
             store(library, own)
-            return .compiled(library)
+            return .compiled(library, here: true)
         } catch {
             reason = error.message
             if case .environment = error, !warned.exchange(true, ordering: .relaxed) {
@@ -77,7 +84,7 @@ enum SourceCache {
             while waited < wait {
                 usleep(50_000)
                 waited += 0.05
-                if let library = readFile(base + ".metallib") { return .compiled(library) }
+                if let library = readFile(base + ".metallib") { return .compiled(library, here: false) }
             }
         }
         return .missing(path, reason)
