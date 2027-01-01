@@ -1,6 +1,7 @@
 // The value of an integer expression over a source's constants, for the
 // attributes whose index is one: [[color(remap_0)]], where
-// `constant const uint remap_0 = (remap_mask >> 0) & 0xF;`.
+// `constant const uint remap_0 = (remap_mask >> 0) & 0xF;`, or
+// [[color(remap[0])]], where `constexpr constant uint remap[] = {0, 1};`.
 
 struct ConstantExpression {
     typealias Token = SourceRewriter.Token
@@ -106,9 +107,25 @@ struct ConstantExpression {
             if token.text == "false" { return 0 }
             // A conversion: uint(x).
             if text() == "(", MetalHeader.scalars.contains(token.text) || token.text.hasSuffix("_t") { return unary() }
-            return constants[token.text].flatMap { Self.value(of: $0, with: constants, depth: depth + 1) }
+            guard var value = constants[token.text] else { return nil }
+            if value.first?.text == "{" {
+                guard take("["), let index = conditional(), take("]"), let element = Self.element(index, of: value) else { return nil }
+                value = element
+            }
+            return Self.value(of: value, with: constants, depth: depth + 1)
         default:
             return nil
         }
+    }
+
+    /// The element of `{a, b, …}` at an index.
+    private static func element(_ index: Int, of list: [Token]) -> [Token]? {
+        guard list.last?.text == "}" else { return nil }
+        var elements: [[Token]] = [[]], depth = 0
+        for token in list.dropFirst().dropLast() {
+            if ["(", "[", "{"].contains(token.text) { depth += 1 } else if [")", "]", "}"].contains(token.text) { depth -= 1 }
+            if depth == 0, token.text == "," { elements.append([]) } else { elements[elements.count - 1].append(token) }
+        }
+        return elements.indices.contains(index) && !elements[index].isEmpty ? elements[index] : nil
     }
 }

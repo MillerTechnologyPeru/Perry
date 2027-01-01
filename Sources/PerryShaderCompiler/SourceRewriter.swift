@@ -212,6 +212,7 @@ struct SourceRewriter {
             throw ShaderSourceError(message: "\(token.text) is not supported")
         }
         try functionConstants()
+        try indexes()
         literals()
         readStructures()
         neighbours()
@@ -263,10 +264,9 @@ struct SourceRewriter {
 
     // MARK: Function constants
 
-    /// Gives `constant T name [[function_constant(n)]];` its value, answers
-    /// is_function_constant_defined, and works out the indexes of attributes
-    /// that are written with constants ([[color(remap & 15)]]). An argument
-    /// that is there only when a constant is true is always there.
+    /// Gives `constant T name [[function_constant(n)]];` its value and answers
+    /// is_function_constant_defined. An argument that is there only when a
+    /// constant is true is always there.
     private mutating func functionConstants() throws {
         var defined: [String: Bool] = [:], out: [Token] = [], at = 0
         while at < tokens.count {
@@ -303,16 +303,23 @@ struct SourceRewriter {
             }
         }
         tokens = out
+    }
 
+    /// Works out the indexes of attributes that are written with constants
+    /// ([[color(remap & 15)]]) or with arrays of them ([[color(remap[0])]],
+    /// as Unity has it).
+    private mutating func indexes() throws {
         var values: [String: [Token]] = [:]
         for at in tokens.indices where tokens[at].text == "constant" {
             guard let equals = tokens[at...].firstIndex(where: { ["=", ";", "(", "{", ")", ","].contains($0.text) }), tokens[equals].text == "=",
                   let end = tokens[equals...].firstIndex(where: { $0.text == ";" }) else { continue }
-            values[tokens[equals - 1].text] = Array(tokens[(equals + 1)..<end])
+            // An array's name is before its [count].
+            var name = equals - 1
+            while name > at, tokens[name].kind != .word { name = tokens[name].text == "]" ? (tokens[..<name].lastIndex { $0.text == "[" } ?? at) - 1 : at }
+            if name > at { values[tokens[name].text] = Array(tokens[(equals + 1)..<end]) }
         }
         let indexed: Set<String> = ["color", "index", "buffer", "texture", "sampler", "threadgroup", "attribute"]
-        at = 0
-        var depth = 0
+        var at = 0, depth = 0
         while at < tokens.count {
             if tokens[at].text == "[" { depth += 1 } else if tokens[at].text == "]" { depth -= 1 }
             if depth >= 2, indexed.contains(tokens[at].text), ["[", ","].contains(tokens[at - 1].text), at + 1 < tokens.count, tokens[at + 1].text == "(",
