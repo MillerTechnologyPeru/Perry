@@ -880,7 +880,7 @@ extension String {
         out.reserveCapacity(bytes.count)
         var at = 0
         while at < bytes.count {
-            if bytes[at] == old[0], at + old.count <= bytes.count, bytes[at..<(at + old.count)].elementsEqual(old) {
+            if bytes[at] == old[0], at + old.count <= bytes.count, old.indices.allSatisfy({ bytes[at + $0] == old[$0] }) {
                 out += new
                 at += old.count
             } else {

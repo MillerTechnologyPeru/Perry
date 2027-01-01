@@ -273,6 +273,22 @@ struct ShaderCompilerTests {
         #expect(has(fast, "air.fast_sin.f32") && has(exact, "air.sin.f32"))
     }
 
+    @Test("An error names the source's own line", .enabled(if: ShaderCompiler.clang != nil, "needs clang"))
+    func errorLines() throws {
+        let macros = ShaderOptions(macros: [("A", "1"), ("B", "2")])
+        for (source, line) in [("kernel void f() {}\n\n#error stop\n", 3), ("#if A != 1 || B != 2\n#error macros\n#endif\n#include <nothing>\n", 4)] {
+            let error = #expect(throws: ShaderCompiler.Failure.self) { try ShaderCompiler.compile(source, macros) }
+            #expect(error?.message.contains("program_source:\(line):") == true, "\(error?.message ?? "")")
+        }
+    }
+
+    @Test("A source longer than a socket holds reaches clang whole", .enabled(if: ShaderCompiler.clang != nil, "needs clang"))
+    func longSource() throws {
+        let source = "kernel void f(device float *a [[buffer(0)]], uint i [[thread_position_in_grid]]) { a[i] = 1.0f; }\n"
+        let long = String(repeating: "// nothing here but a comment that makes the source longer\n", count: 40_000) + source
+        #expect(try ShaderCompiler.compile(long) == ShaderCompiler.compile(source))
+    }
+
     @Test("A precompiled header changes nothing, and a bad one is replaced", .enabled(if: hasClang, "needs clang"))
     func precompiledHeader() throws {
         let cache = FileManager.default.temporaryDirectory.appending(path: "perry-shader-\(UUID().uuidString)")
