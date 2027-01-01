@@ -216,12 +216,6 @@ enum DeviceProfileKeys {
     static let kColorSyncDeviceProfileURL = "DeviceProfileURL"
 }
 
-public typealias ColorSyncDeviceProfileIterator = @convention(c) (Ref, Ref?) -> Bool
-
-extension NSURL {
-    @ObjCClassMethod("fileURLWithPath:") static func profileURL(path: String) -> NSURL?
-}
-
 /// Enumerate a file-backed sRGB profile for the virtual display when
 /// installed. A built-in color space alone has no profile URL to visit.
 @c(_ColorSyncIterateDeviceProfiles)
