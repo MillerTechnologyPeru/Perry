@@ -217,6 +217,8 @@ final class _PerryBinding: NSObject {
         case "content" where target.as(NSTableView.self) != nil:
             // A table's or outline's rows, or a tree controller's nodes.
             target.as(NSTableView.self)?.bindContent(value, from: observed)
+        case "contentDictionary" where target.as(NSDictionaryController.self) != nil:
+            Send.void(receiver, "setContent:", value?.objcObject)
         case "selectionIndex":
             if target.responds(to: "setSelectionIndex:"), let value, value.responds(to: "integerValue") {
                 send(receiver, "setSelectionIndex:", int: integer(value.objcObject))
