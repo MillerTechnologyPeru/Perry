@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define PERRY_STARTUP_INFO_VERSION 4
+#define PERRY_STARTUP_INFO_VERSION 5
 
 typedef struct perry_startup_info {
     uint32_t version;
@@ -51,6 +51,14 @@ typedef struct perry_startup_info {
     uint32_t main_platform;
     uint32_t main_minos;
     uint32_t main_sdk;
+
+    // Version 5.
+    // Looks `name` up in the program's own copy of a library, the Mach-O
+    // file at `path`, loading it if needed, for the provider that stands in
+    // for the library by its name and has only part of what is in it. The
+    // program goes on getting the provider: its lookups and links don't see
+    // the copy. NULL if missing.
+    void *(*lookup_shipped_symbol)(const char *path, const char *name);
 } perry_startup_info;
 
 // Providers may export this function. The loader calls it after mapping and
