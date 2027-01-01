@@ -329,7 +329,7 @@ let package = Package(
         .target(name: "PerryLowHeap"),
         .target(name: "PerryExecShim"),
         // libc++ and libc++abi, and OpenAL: LLVM's and OpenAL Soft, opened at run time.
-        .target(name: "PerryCXX", dependencies: ["CPerryWrapped"]),
+        .target(name: "PerryCXX", dependencies: ["CPerryWrapped", "PerryInterface"]),
         .target(name: "PerryStdCXX", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryOpenAL", dependencies: ["CPerryWrapped"]),
         .target(name: "PerryOpenGL", dependencies: ["CPerryWrapped", "PerryInterface"]),
