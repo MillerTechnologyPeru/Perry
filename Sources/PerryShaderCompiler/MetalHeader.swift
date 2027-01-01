@@ -578,6 +578,25 @@ enum MetalHeader {
     PERRY_INLINE bool any(vec<bool, 3> a) { return a.v[0] | a.v[1] | a.v[2]; } PERRY_INLINE bool all(vec<bool, 3> a) { return a.v[0] & a.v[1] & a.v[2]; }
     PERRY_INLINE bool any(vec<bool, 4> a) { return a.v[0] | a.v[1] | a.v[2] | a.v[3]; } PERRY_INLINE bool all(vec<bool, 4> a) { return a.v[0] & a.v[1] & a.v[2] & a.v[3]; }
     template<class T, class U> PERRY_INLINE T as_type(const U &u) { static_assert(sizeof(T) == sizeof(U), "as_type between sizes"); return __builtin_bit_cast(T, u); }
+    // What SourceRewriter makes of a vector of an array's elements I, each
+    // converted to S or, with Bits, taken as its bits: one load of the two or
+    // four elements that hold them, where the array has as many. That is one
+    // access for the GPU, with one bounds check.
+    namespace _impl {
+    template<class... R> constexpr int least(int a, R... r) { ((a = r < a ? r : a), ...); return a; }
+    template<class... R> constexpr int most(int a, R... r) { ((a = r > a ? r : a), ...); return a; }
+    template<class S, bool Bits, class T> PERRY_INLINE S lane_as(T a) { if constexpr (Bits) { return as_type<S>(a); } else { return S(a); } }
+    template<class S, bool Bits, int... I, class A> PERRY_INLINE vec<S, sizeof...(I)> lanes(const A &a) { return vec<S, sizeof...(I)>(lane_as<S, Bits>(a[I])...); }
+    template<class S, bool Bits, int... I, class T, size_t N> PERRY_INLINE vec<S, sizeof...(I)> lanes(const T (&a)[N]) {
+        constexpr int low = least(I...), span = most(I...) - low + 1, count = span <= 2 ? 2 : 4;
+        constexpr int from = low + count <= int(N) ? low : int(N) - count;
+        if constexpr (sizeof(T) == 4 && span <= 4 && from >= 0 && (is_same_v<T, uint> || is_same_v<T, int> || is_same_v<T, float>)) {
+            typedef T whole __attribute__((ext_vector_type(count))); typedef whole apart __attribute__((aligned(4)));
+            const whole v = *reinterpret_cast<const apart *>(&a[from]);
+            return vec<S, sizeof...(I)>(lane_as<S, Bits>(T(v[I - from]))...);
+        } else { return vec<S, sizeof...(I)>(lane_as<S, Bits>(a[I])...); }
+    }
+    }
     // On the bits, as fast math takes NaN and infinity not to be.
     namespace _impl {
     PERRY_INLINE uint bits(float a) { return __builtin_bit_cast(uint, a) & 0x7fffffffu; } PERRY_INLINE uint bits(half a) { return uint(__builtin_bit_cast(ushort, a) & 0x7fff) << 13; }
