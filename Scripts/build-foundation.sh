@@ -26,8 +26,9 @@ ln -s "$PWD/Darwin/Scripts" "$stage/Scripts"
 ln -s "$PWD/Darwin/.build" "$stage/.build"
 mkdir -p "$stage/Overlays/Foundation"
 cp -R Darwin/Overlays/Foundation/Sources "$stage/Overlays/Foundation/"
-cp Overlays/Foundation/Sources/*.swift "$stage/Overlays/Foundation/Sources/"
-patch -s -d "$stage/Overlays/Foundation/Sources" -p0 < Overlays/Foundation/resource-types.patch
+for source in Overlays/Foundation/Sources/*.swift; do
+    [ ! -e "$source" ] || cp "$source" "$stage/Overlays/Foundation/Sources/"
+done
 env ${PERRY_OVERLAY_PLATFORM:+OVERLAY_PLATFORM=$PERRY_OVERLAY_PLATFORM} \
     ${PERRY_OVERLAY_TARGET:+OVERLAY_TARGET=$PERRY_OVERLAY_TARGET} \
     "$stage/Scripts/build-foundation.sh" "$out"
