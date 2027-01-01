@@ -66,6 +66,10 @@ final class BundleStorage {
         return nil
     }
 
+    /// Whether this is the bundle of a system framework with no directory
+    /// here, which a provider or a native framework stands in for.
+    var standsIn: Bool { standInExecutable != nil }
+
     var executablePath: String? {
         guard case .string(let name) = info["CFBundleExecutable"] else { return nil }
         return (isMacOSLayout ? contentsPath + "/MacOS/" : path + "/") + name
@@ -360,31 +364,49 @@ enum Bundles {
         byPath.sorted { $0.key < $1.key }.first { storage($0.value)?.identifier == identifier }?.value
     }
 
-    /// The paths of the Mach-O images the loader has loaded, by dyld's
-    /// image list, each with its symbolic links and ".." resolved.
-    static func loadedImages() -> [String] {
+    /// The Mach-O images the loader has loaded, in the order of dyld's image
+    /// list: the file of each, and the name dyld's list gives it. The two
+    /// differ for a framework standing for the system's, whose name is the
+    /// system's path, where no file is.
+    static func images() -> [(file: String, name: String)] {
         typealias Count = @convention(c) () -> UInt32
-        typealias Name = @convention(c) (UInt32) -> UnsafePointer<CChar>?
+        typealias Text = @convention(c) (UInt32) -> UnsafePointer<CChar>?
         guard let system = dlopen("libPerrySystem.so", RTLD_NOW | RTLD_NOLOAD),
-              let countSymbol = dlsym(system, "__dyld_image_count"), let nameSymbol = dlsym(system, "__dyld_get_image_name") else {
+              let countSymbol = dlsym(system, "__dyld_image_count"), let fileSymbol = dlsym(system, "perry_system_image_file"),
+              let nameSymbol = dlsym(system, "__dyld_get_image_name") else {
             return []
         }
         let count = unsafeBitCast(countSymbol, to: Count.self)()
-        let name = unsafeBitCast(nameSymbol, to: Name.self)
-        var images: [String] = []
+        let file = unsafeBitCast(fileSymbol, to: Text.self), name = unsafeBitCast(nameSymbol, to: Text.self)
+        var images: [(file: String, name: String)] = []
         for index in 0..<count {
-            guard let named = name(index), let resolved = realpath(named, nil) else { continue }
-            images.append(String(cString: resolved))
-            free(resolved)
+            guard let path = file(index), let named = name(index) else { continue }
+            images.append((String(cString: path), String(cString: named)))
         }
         return images
     }
 
+    /// A path with its symbolic links and ".." resolved, if there is a file at it.
+    private static func resolved(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    /// The files of the Mach-O images the loader has loaded, each with its
+    /// symbolic links and ".." resolved.
+    static func loadedImages() -> [String] {
+        images().compactMap { resolved($0.file) }
+    }
+
     /// The directories of the frameworks the loader has loaded Mach-O
-    /// images from, by dyld's image list.
+    /// images from, by dyld's image list. A framework standing for the
+    /// system's is at the system's path, as its image's name has it: the
+    /// bundle there is the one +bundleForClass: gives its classes.
     static func loadedFrameworks() -> [String] {
         var frameworks: [String] = []
-        for path in loadedImages() {
+        for image in images() {
+            guard let path = image.name == image.file ? resolved(image.file) : image.name else { continue }
             // The image's own framework, cut at the last ".framework/" of its
             // resolved path (Xcode loads XcodeEdit through
             // DevToolsInterface.framework/Versions/A/../../../XcodeEdit.framework).
@@ -506,7 +528,9 @@ public final class NSBundle: NSObject {
         let own = ((try? FileManager.default.contentsOfDirectory(atPath: frameworks)) ?? []).sorted()
             .filter { $0.hasSuffix(".framework") }.map { frameworks + "/" + $0 }
         var paths: [String] = []
-        for path in Bundles.loadedFrameworks() + own where !paths.contains(path) && FileManager.default.fileExists(atPath: path) {
+        // A path with no directory has a bundle only when it is a system
+        // framework's that something loaded stands for.
+        for path in Bundles.loadedFrameworks() + own where !paths.contains(path) {
             paths.append(path)
         }
         return paths.compactMap { Bundles.bundle(path: $0) }
@@ -604,7 +628,8 @@ public final class NSBundle: NSObject {
     /// among the loaded ones).
     @ObjCMethod("isLoaded") func isLoaded() -> Bool {
         guard let path = storage.executablePath, BundleLoading.loadLibrary != nil else { return true }
-        if objcObject == Bundles.main || BundleLoading.loaded.contains(path) { return true }
+        // What stands in for a system framework was loaded before its bundle was made.
+        if objcObject == Bundles.main || storage.standsIn || BundleLoading.loaded.contains(path) { return true }
         guard let resolved = realpath(path, nil) else { return false }
         defer { free(resolved) }
         return Bundles.loadedImages().contains(String(cString: resolved))
