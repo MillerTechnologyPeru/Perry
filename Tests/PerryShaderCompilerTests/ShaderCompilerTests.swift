@@ -211,12 +211,35 @@ struct ShaderCompilerTests {
         #expect(try ShaderCompiler.compile(Self.remapped, options) != plain)
     }
 
+    /// As Unity 2021 writes them: an array, and no function constants.
+    private static let remappedByArray = """
+    #ifndef XLT_REMAP_O
+        #define XLT_REMAP_O {0, 1, 2, 3, 4, 5, 6, 7}
+    #endif
+    constexpr constant uint xlt_remap_o[] = XLT_REMAP_O;
+    struct In { float4 color [[ user(COLOR0) ]]; };
+    struct Out { float4 first [[ color(xlt_remap_o[0]) ]]; float4 second [[ color(xlt_remap_o[1]) ]]; };
+    fragment Out paint(In input [[ stage_in ]]) { return { input.color, input.color }; }
+    """
+
+    @Test("An attribute's index can be an element of a constant array", .enabled(if: hasClang, "needs clang"))
+    func constantArrays() throws {
+        let source = "constexpr constant uint xlt_remap_o[] = {5, 2 + 1};\n" + Self.remappedByArray.split(separator: "\n").dropFirst(4).joined(separator: "\n")
+        let entry = try #require(try SourceRewriter(source).entries.first)
+        #expect(entry.outputs.map { $0.attribute("color") } == ["5", "3"])
+        var options = ShaderOptions()
+        let plain = try ShaderCompiler.compile(Self.remappedByArray, options)
+        options.macros = [(name: "XLT_REMAP_O", value: "{5, 3}")]
+        #expect(try ShaderCompiler.compile(Self.remappedByArray, options) != plain)
+    }
+
     @Test("Integer expressions of constants", arguments: [
         ("1 + 2 * 3", 7), ("(mask >> 4) & 0xFu", 2), ("mask == 0x21 && !false ? 5 : 6", 5), ("uint(mask) % 16 | 8", 9), ("1 << 3 >> 1", 4),
         ("mask < 3 || 2 <= 1", 0), ("-~4", 5), ("missing", nil), ("1 +", nil), ("4 / 0", nil),
+        ("list[1]", 9), ("list[mask - 0x21] + 1", 4), ("list[3]", nil), ("list", nil), ("mask[0]", nil),
     ] as [(String, Int?)])
     func expressions(text: String, value: Int?) {
-        let constants = ["mask": SourceRewriter.tokenize("0x21")]
+        let constants = ["mask": SourceRewriter.tokenize("0x21"), "list": SourceRewriter.tokenize("{3, (4 + 5), mask}")]
         #expect(ConstantExpression.value(of: SourceRewriter.tokenize(text), with: constants) == value)
     }
 
