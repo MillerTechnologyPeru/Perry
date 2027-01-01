@@ -159,10 +159,12 @@ struct SourceRewriter {
         return nil
     }
 
-    private static func split(_ tokens: [Token], at separator: String) -> [[Token]] {
+    /// The parts between separators outside brackets; < and > are brackets
+    /// but in an expression, where they compare and shift.
+    private static func split(_ tokens: [Token], at separator: String, expression: Bool = false) -> [[Token]] {
         var out: [[Token]] = [[]], depth = 0
         for token in tokens {
-            if token.kind == .mark {
+            if token.kind == .mark, !expression || token.text != "<" && token.text != ">" {
                 if ["(", "[", "{", "<"].contains(token.text) { depth += 1 }
                 if [")", "]", "}", ">"].contains(token.text) { depth -= 1 }
                 if depth == 0 && token.text == separator { out.append([]); continue }
@@ -212,6 +214,7 @@ struct SourceRewriter {
         try functionConstants()
         literals()
         readStructures()
+        neighbours()
 
         var out: [Token] = [], at = 0
         var previous: Token?
@@ -337,6 +340,64 @@ struct SourceRewriter {
                 tokens[at].text = text + "f"
             }
         }
+    }
+
+    /// A vector made of neighbouring elements of one array, as HLSLcc writes
+    /// every read of a structured buffer (uint2(b[i].value[(0x8 >> 2) + 0],
+    /// b[i].value[(0x8 >> 2) + 1])), is read whole. Read apart, each element
+    /// is an access of its own to the GPU, with its own bounds check.
+    private mutating func neighbours() {
+        var at = 0
+        while at + 1 < tokens.count {
+            defer { at += 1 }
+            guard tokens[at].kind == .word, tokens[at + 1].text == "(", at == 0 || ![".", "->", "::"].contains(tokens[at - 1].text),
+                  let (scalar, count) = Self.vectors[tokens[at].text], let end = matching(at + 1) else { continue }
+            let parts = Self.split(Array(tokens[(at + 2)..<end]), at: ",", expression: true)
+            guard parts.count == count else { continue }
+            var array: [Token] = [], indexes: [Int] = [], cast: Bool?
+            for part in parts {
+                guard let element = Self.element(part, scalar), cast == nil || cast == element.cast,
+                      array.isEmpty || array.map(\.text) == element.array.map(\.text) else { break }
+                (array, cast) = (element.array, element.cast)
+                indexes.append(element.index)
+            }
+            guard indexes.count == count, let low = indexes.min(), let high = indexes.max(), high - low < 4 else { continue }
+            let text = "metal::_impl::lanes<\(scalar), \(cast == true), \(indexes.map(String.init).joined(separator: ", "))>(\(Self.join(array)))"
+            tokens.replaceSubrange(at...end, with: [Token(kind: .mark, text: text, space: tokens[at].space.isEmpty ? " " : tokens[at].space)])
+        }
+    }
+
+    private static let vectors: [String: (scalar: String, count: Int)] = {
+        var out: [String: (scalar: String, count: Int)] = [:]
+        for scalar in ["uint", "int", "float"] { for count in 2...4 { out["\(scalar)\(count)"] = (scalar, count) } }
+        return out
+    }()
+
+    /// The array and constant index of `a.b[i].c[3]`, or of a cast of it to
+    /// the scalar; nil for what may not be read once in place of each time.
+    private static func element(_ part: [Token], _ scalar: String) -> (array: [Token], index: Int, cast: Bool)? {
+        var part = part, cast = false
+        if part.count > 6, part[0].text == "as_type", part[1].text == "<", part[2].text == scalar, part[3].text == ">",
+           part[4].text == "(", part.last?.text == ")" {
+            part = Array(part[5..<(part.count - 1)])
+            cast = true
+        }
+        guard part.count > 3, part[0].kind == .word, part.last?.text == "]" else { return nil }
+        var depth = 0, open = part.count - 1
+        while open >= 0 {
+            if part[open].text == "]" { depth += 1 } else if part[open].text == "[" { depth -= 1 }
+            if depth == 0 { break }
+            open -= 1
+        }
+        guard open > 1, part[open - 1].kind == .word, part[open - 2].text == ".",
+              let index = ConstantExpression.value(of: Array(part[(open + 1)..<(part.count - 1)]), with: [:]), (0..<4096).contains(index) else { return nil }
+        let array = Array(part[..<open])
+        for (position, token) in array.enumerated() where token.kind == .mark {
+            guard ["[", "]", ".", "+", "*", "-"].contains(token.text) else { return nil }
+            // ++ and -- change what the next read finds.
+            if token.text == "+" || token.text == "-", array[position + 1].text == token.text { return nil }
+        }
+        return (array, index, cast)
     }
 
     private mutating func readStructures() {

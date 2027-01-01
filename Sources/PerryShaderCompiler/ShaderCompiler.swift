@@ -58,7 +58,7 @@ public enum ShaderCompiler {
     }
 
     /// Counts changes to what this compiler makes of a source, for caches.
-    public static let version = 2
+    public static let version = 3
 
     /// The clang to run: PERRY_METAL_CLANG, else the first in PERRY_LLVM_BIN
     /// or on PATH.
@@ -164,7 +164,10 @@ public enum ShaderCompiler {
         let unlinked = try text(assembly)
         let linked = try write("linked.ll", try own { try air.link(unlinked) })
         let optimized = path("optimized.ll")
-        try run(target + ["-x", "ir", "-O1", "-fno-vectorize", "-fno-slp-vectorize", "-S", "-emit-llvm", linked, "-o", optimized])
+        // Vector combining takes a load of a few lanes apart again, on what it
+        // costs a CPU: each is then an access of its own to the GPU.
+        try run(target + ["-x", "ir", "-O1", "-fno-vectorize", "-fno-slp-vectorize", "-mllvm", "-disable-vector-combine",
+                          "-S", "-emit-llvm", linked, "-o", optimized])
         let single = try text(optimized)
         let modules = try own { try air.finish(single) }
         var functions: [(entry: ShaderEntry, bitcode: [UInt8])] = []

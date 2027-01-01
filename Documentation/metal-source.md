@@ -18,6 +18,10 @@ linked into Perry, and nothing of clang is part of it.
 | Finish | `AIRText.finish` | address spaces, AIR's operations and conversions, and the metadata that says what each argument is |
 | Assemble | clang | bitcode, one module an entry point, which `LibraryWriter` puts in a `.metallib` |
 
+A vector made of neighbouring elements of an array, as Unity's shaders read
+every structured buffer, becomes one load of them. Each load is an access of
+its own to the GPU, with its own bounds check.
+
 The header and the forms of AIR come from Apple's Metal Shading Language
 Specification, from what metal2vulkan reads, and from what Apple's compiler
 answers for small programs written to ask it.

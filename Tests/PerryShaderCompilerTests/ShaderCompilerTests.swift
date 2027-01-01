@@ -140,6 +140,42 @@ struct ShaderCompilerTests {
         }
     }
 
+    @Test("Neighbouring elements of an array are read at once")
+    func neighbours() throws {
+        func rewritten(_ expression: String) throws -> Bool {
+            try SourceRewriter("struct Cell { uint value[4]; }; kernel void f(device Cell *cells [[buffer(0)]], uint i [[thread_position_in_grid]]) { \(expression); }")
+                .output.contains("_impl::lanes<")
+        }
+        // As HLSLcc writes them, in any order, and as floats' bits.
+        #expect(try rewritten("uint4 a = uint4(cells[i].value[(0x0 >> 2) + 0], cells[i].value[(0x0 >> 2) + 1], cells[i].value[(0x0 >> 2) + 2], cells[i].value[(0x0 >> 2) + 3])"))
+        #expect(try rewritten("float2 a = float2(as_type<float>(cells[i].value[(0x8 >> 2) + 1]), as_type<float>(cells[i].value[(0x8 >> 2) + 0]))"))
+        // Not two cells', elements too far apart, or what may change between.
+        #expect(try !rewritten("uint2 a = uint2(cells[i].value[0], cells[i + 1].value[1])"))
+        #expect(try !rewritten("uint2 a = uint2(cells[i].value[0], cells[i].value[4])"))
+        #expect(try !rewritten("uint2 a = uint2(cells[i++].value[0], cells[i++].value[1])"))
+        #expect(try !rewritten("uint2 a = uint2(cells[next()].value[0], cells[next()].value[1])"))
+        #expect(try !rewritten("uint2 a = uint2(cells[i].value[0], i)"))
+    }
+
+    @Test("Arrays read at once compile, whatever holds them", .enabled(if: hasClang, "needs clang"))
+    func neighboursCompile() throws {
+        let library = try ShaderCompiler.compile("""
+        #include <metal_stdlib>
+        using namespace metal;
+        struct Cell { uint value[4]; }; struct Short { uint value[3]; }; struct Half { half value[4]; }; struct Lanes { float4 value; };
+        kernel void f(device Cell *cells [[buffer(0)]], const device Short *shorts [[buffer(1)]], const device Half *halves [[buffer(2)]],
+                      constant Lanes &lanes [[buffer(3)]], uint i [[thread_position_in_grid]]) {
+            uint4 all = uint4(cells[i].value[0], cells[i].value[1], cells[i].value[2], cells[i].value[3]);
+            float3 last = float3(as_type<float>(cells[i].value[3]), as_type<float>(cells[i].value[2]), as_type<float>(cells[i].value[1]));
+            uint3 three = uint3(shorts[i].value[0], shorts[i].value[1], shorts[i].value[2]);
+            int2 two = int2(shorts[i].value[1], shorts[i].value[2]);
+            float2 mixed = float2(halves[i].value[0], halves[i].value[1]) + float2(lanes.value[2], lanes.value[3]);
+            cells[i].value[0] = all.x + all.w + three.z + uint(two.y) + uint(last.x + mixed.y);
+        }
+        """)
+        #expect(library.starts(with: Array("MTLB".utf8)))
+    }
+
     /// As Unity writes them, for where a render pass's outputs go.
     private static let remapped = """
     #include <metal_stdlib>
