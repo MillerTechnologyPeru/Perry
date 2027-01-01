@@ -49,7 +49,8 @@ open class NSObjectController: NSController {
         guard let coder else { return }
         let decoded = Coder(coder: coder)
         objectClassName = decoded.string("NSObjectClassName") ?? objectClassName
-        if decoded.has("NSEditable") { editable = decoded.bool("NSEditable") }
+        // Left out of the archive when it is off.
+        if decoded.isKeyed { editable = decoded.bool("NSEditable") }
         automaticallyPreparesContent = decoded.bool("NSAutomaticallyPreparesContent")
         entityName = decoded.string("NSEntityName")
     }
@@ -121,10 +122,13 @@ open class NSArrayController: NSObjectController {
         super.init(coder: coder)
         guard let coder else { return }
         let decoded = Coder(coder: coder)
-        if decoded.has("NSAvoidsEmptySelection") { avoidsEmptySelection = decoded.bool("NSAvoidsEmptySelection") }
-        if decoded.has("NSPreservesSelection") { preservesSelection = decoded.bool("NSPreservesSelection") }
-        if decoded.has("NSSelectsInsertedObjects") { selectsInsertedObjects = decoded.bool("NSSelectsInsertedObjects") }
-        if decoded.has("NSClearsFilterPredicateOnInsertion") { clearsFilterPredicateOnInsertion = decoded.bool("NSClearsFilterPredicateOnInsertion") }
+        // A flag that is off is left out of the archive.
+        if decoded.isKeyed {
+            avoidsEmptySelection = decoded.bool("NSAvoidsEmptySelection")
+            preservesSelection = decoded.bool("NSPreservesSelection")
+            selectsInsertedObjects = decoded.bool("NSSelectsInsertedObjects")
+            clearsFilterPredicateOnInsertion = decoded.bool("NSClearsFilterPredicateOnInsertion")
+        }
         sortDescriptors = decoded.object("NSSortDescriptors")
     }
 
