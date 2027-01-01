@@ -1,8 +1,9 @@
 // Property lists (XML, binary and OpenStep, reading, writing and
 // validation) and keyed archives (a graph of an app's NSSecureCoding class
 // with a cycle, collections and Foundation values; secure decoding; an
-// archiver with its own keys in XML). Archives are printed as XML property
-// lists, so their structure is compared exactly.
+// archiver with its own keys in XML; date components with their calendar
+// and time zone). Archives are printed as XML property lists, so their
+// structure is compared exactly.
 
 #import <Foundation/Foundation.h>
 #include <stdio.h>
@@ -217,11 +218,108 @@ static void foreignClasses(void) {
          [author isKindOfClass:NSString.class], unarchiver.error]);
 }
 
+static NSDateComponents *archived(NSDateComponents *components) {
+    NSError *error = nil;
+    NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:components requiringSecureCoding:YES error:&error];
+    NSDateComponents *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:NSDateComponents.class fromData:archive error:&error];
+    say([NSString stringWithFormat:@"date components: equal %d, hash %d, copy %d, error %@", [decoded isEqual:components],
+         decoded.hash == components.hash, [[components copy] isEqual:decoded], error]);
+    return decoded;
+}
+
+// Date components through a secure keyed archive: components that are
+// undefined stay so, and the calendar and time zone come back with theirs.
+// The last archive is written out by hand with the keys Darwin's have.
+static void dateComponents(void) {
+    say([NSString stringWithFormat:@"secure coding: %d %d %d, coding %d %d %d", NSDateComponents.supportsSecureCoding,
+         NSCalendar.supportsSecureCoding, NSTimeZone.supportsSecureCoding, [NSDateComponents conformsToProtocol:@protocol(NSSecureCoding)],
+         [NSCalendar conformsToProtocol:@protocol(NSCoding)], [NSTimeZone conformsToProtocol:@protocol(NSSecureCoding)]]);
+
+    NSDateComponents *hour = [NSDateComponents new];
+    hour.hour = 8;
+    NSDateComponents *decoded = archived(hour);
+    say([NSString stringWithFormat:@"an hour: %ld, undefined %d %d %d %d, leap %d, calendar %@, zone %@", (long)decoded.hour,
+         decoded.year == NSDateComponentUndefined, decoded.minute == NSDateComponentUndefined, decoded.weekday == NSDateComponentUndefined,
+         decoded.nanosecond == NSDateComponentUndefined, decoded.leapMonth, decoded.calendar, decoded.timeZone]);
+
+    NSDateComponents *all = [NSDateComponents new];
+    all.era = 1;
+    all.year = 2027;
+    all.month = 2;
+    all.day = 28;
+    all.hour = 23;
+    all.minute = 59;
+    all.second = 58;
+    all.nanosecond = 123456789;
+    all.weekday = 1;
+    all.weekdayOrdinal = 4;
+    all.quarter = 1;
+    all.weekOfMonth = 5;
+    all.weekOfYear = 9;
+    all.yearForWeekOfYear = 2027;
+    all.leapMonth = YES;
+    NSCalendar *calendar = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    calendar.locale = [NSLocale localeWithLocaleIdentifier:@"fr_FR"];
+    calendar.timeZone = [NSTimeZone timeZoneWithName:@"Asia/Tokyo"];
+    calendar.firstWeekday = 2;
+    calendar.minimumDaysInFirstWeek = 4;
+    all.calendar = calendar;
+    all.timeZone = [NSTimeZone timeZoneWithName:@"Europe/Paris"];
+    decoded = archived(all);
+    say([NSString stringWithFormat:@"all: %ld %ld-%ld-%ld %ld:%ld:%ld.%ld, weekday %ld %ld, quarter %ld, weeks %ld %ld %ld, leap %d",
+         (long)decoded.era, (long)decoded.year, (long)decoded.month, (long)decoded.day, (long)decoded.hour, (long)decoded.minute,
+         (long)decoded.second, (long)decoded.nanosecond, (long)decoded.weekday, (long)decoded.weekdayOrdinal, (long)decoded.quarter,
+         (long)decoded.weekOfMonth, (long)decoded.weekOfYear, (long)decoded.yearForWeekOfYear, decoded.leapMonth]);
+    say([NSString stringWithFormat:@"calendar: %@ %@ %@ %lu %lu, equal %d, zone %@ equal %d", decoded.calendar.calendarIdentifier,
+         decoded.calendar.locale.localeIdentifier, decoded.calendar.timeZone.name, (unsigned long)decoded.calendar.firstWeekday,
+         (unsigned long)decoded.calendar.minimumDaysInFirstWeek, [decoded.calendar isEqual:all.calendar], decoded.timeZone.name,
+         [decoded.timeZone isEqual:all.timeZone]]);
+
+    NSDateComponents *common = [NSDateComponents new];
+    common.leapMonth = NO;
+    decoded = archived(common);
+    say([NSString stringWithFormat:@"no leap month: %d, equal to new %d, hash %d", decoded.leapMonth, [common isEqual:[NSDateComponents new]],
+         common.hash == [NSDateComponents new].hash]);
+
+    NSString *xml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
+        "<plist version=\"1.0\"><dict>"
+        "<key>$archiver</key><string>NSKeyedArchiver</string><key>$version</key><integer>100000</integer>"
+        "<key>$top</key><dict><key>root</key><dict><key>CF$UID</key><integer>1</integer></dict></dict>"
+        "<key>$objects</key><array>"
+        "<string>$null</string>"
+        "<dict><key>NS.era</key><integer>1</integer><key>NS.year</key><integer>2027</integer><key>NS.month</key><integer>3</integer>"
+        "<key>NS.day</key><integer>4</integer><key>NS.hour</key><integer>5</integer><key>NS.minute</key><integer>6</integer>"
+        "<key>NS.second</key><integer>7</integer><key>NS.nanosec</key><integer>8</integer><key>NS.weekday</key><integer>5</integer>"
+        "<key>NS.weekdayOrdinal</key><integer>1</integer><key>NS.quarter</key><integer>2</integer>"
+        "<key>NS.weekOfMonth</key><integer>1</integer><key>NS.weekOfYear</key><integer>9</integer>"
+        "<key>NS.yearForWOY</key><integer>2026</integer><key>NS.week</key><integer>10</integer>"
+        "<key>NS.leapMonth</key><integer>1</integer><key>NS.timezone</key><dict><key>CF$UID</key><integer>2</integer></dict>"
+        "<key>$class</key><dict><key>CF$UID</key><integer>5</integer></dict></dict>"
+        "<dict><key>NS.name</key><dict><key>CF$UID</key><integer>3</integer></dict>"
+        "<key>$class</key><dict><key>CF$UID</key><integer>4</integer></dict></dict>"
+        "<string>America/Lima</string>"
+        "<dict><key>$classname</key><string>NSTimeZone</string>"
+        "<key>$classes</key><array><string>NSTimeZone</string><string>NSObject</string></array></dict>"
+        "<dict><key>$classname</key><string>NSDateComponents</string>"
+        "<key>$classes</key><array><string>NSDateComponents</string><string>NSObject</string></array></dict>"
+        "</array></dict></plist>";
+    NSError *error = nil;
+    NSDateComponents *written = [NSKeyedUnarchiver unarchivedObjectOfClass:NSDateComponents.class
+                                                                  fromData:[xml dataUsingEncoding:NSUTF8StringEncoding] error:&error];
+    say([NSString stringWithFormat:@"written: %ld %ld-%ld-%ld %ld:%ld:%ld.%ld, weekday %ld %ld, quarter %ld, weeks %ld %ld %ld %ld, leap %d, "
+         "zone %@, calendar %@, error %@", (long)written.era, (long)written.year, (long)written.month, (long)written.day, (long)written.hour,
+         (long)written.minute, (long)written.second, (long)written.nanosecond, (long)written.weekday, (long)written.weekdayOrdinal,
+         (long)written.quarter, (long)written.weekOfMonth, (long)written.weekOfYear, (long)written.yearForWeekOfYear,
+         (long)[written valueForComponent:(NSCalendarUnit)(1 << 8)], written.leapMonth, written.timeZone.name, written.calendar, error]);
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         propertyLists();
         archives();
         foreignClasses();
+        dateComponents();
     }
     return 0;
 }
