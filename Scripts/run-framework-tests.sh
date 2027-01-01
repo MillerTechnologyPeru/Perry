@@ -72,7 +72,11 @@ while IFS= read -r name; do
         # stopped it for.
         last=$(tail -n 1 "$logs/$name.out.txt")
         if [ "$result" != passed ]; then
-            message=$(grep -E -v '^(  |perry: )' "$logs/$name.err.txt" | tail -n 1 || true)
+            message=$(grep -E -v '^(  |perry: |timeout: )' "$logs/$name.err.txt" | tail -n 1 || true)
+            # What a program that was stopped said of it, which a report of
+            # the crash may follow.
+            reason=$(grep -E 'Fatal error|failed|Terminating app' "$logs/$name.err.txt" | grep -v '^perry: ' | tail -n 1 || true)
+            [ -z "$reason" ] || message=$reason
             fatal=$(grep -E '^perry: (error|unimplemented): ' "$logs/$name.err.txt" | tail -n 1 || true)
             [ -z "$fatal" ] || message=$fatal
             [ -z "$message" ] || last=$message
