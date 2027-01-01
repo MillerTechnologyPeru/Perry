@@ -49,8 +49,8 @@ case $target in x86_64-apple-macos*)
     ln -s "$root/Darwin/Scripts" "$stage/Scripts"
     ln -s "$root/Darwin/.build" "$stage/.build"
     mkdir "$stage/Frameworks"
-    for name in AppKit AttributeGraph DeveloperToolsSupport RenderBox SwiftUICore; do
-        ln -s "$root/Darwin/Frameworks/$name" "$stage/Frameworks/$name"
+    for framework in "$root"/Darwin/Frameworks/*; do
+        [ "${framework##*/}" = SwiftUI ] || ln -s "$framework" "$stage/Frameworks/"
     done
     cp -R Darwin/Frameworks/SwiftUI "$stage/Frameworks/"
     sources=$stage/Frameworks/SwiftUI/Sources/SwiftUI

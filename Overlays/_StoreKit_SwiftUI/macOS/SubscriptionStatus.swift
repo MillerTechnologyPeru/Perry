@@ -26,7 +26,13 @@ extension View {
     ) -> some View {
         task(priority: priority) {
             guard !Task.isCancelled else { return }
-            await action(.failure(StoreKitError.unsupported))
+            // `unsupported` arrived in macOS 15.4; earlier systems get the
+            // general failure.
+            if #available(macOS 15.4, *) {
+                await action(.failure(StoreKitError.unsupported))
+            } else {
+                await action(.failure(StoreKitError.unknown))
+            }
         }
     }
 }

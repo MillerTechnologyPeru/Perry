@@ -50,8 +50,10 @@ static NSString *const page =
 
 @end
 
+// The limit is long: a busy simulator has taken more than 20 seconds to finish
+// the first load, and the reference then had its lines in another order.
 static void runUntil(BOOL (^done)(void)) {
-    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:20];
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:120];
     while (!done() && [limit timeIntervalSinceNow] > 0) {
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
     }

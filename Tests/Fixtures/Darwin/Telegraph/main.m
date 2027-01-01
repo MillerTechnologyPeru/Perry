@@ -405,10 +405,14 @@ static void errors(void) {
     getsockname(closed, (struct sockaddr *)&address, &size);
     close(closed);
     NSURL *refused = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/", ntohs(address.sin_port)]];
-    fetch(session, [NSURLRequest requestWithURL:refused], ^(NSData *data, NSURLResponse *response, NSError *error) {
+    // In a session of its own, with the default timeout: under the half second
+    // above, a busy machine can give up before the refusal is reported.
+    NSURLSession *patient = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
+    fetch(patient, [NSURLRequest requestWithURL:refused], ^(NSData *data, NSURLResponse *response, NSError *error) {
         say([NSString stringWithFormat:@"refused: %@, failing URL matches %d", describe(error),
              [error.userInfo[NSURLErrorFailingURLErrorKey] isEqual:refused]]);
     });
+    [patient invalidateAndCancel];
 
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url(@"/slow")
