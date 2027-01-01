@@ -508,6 +508,54 @@ public final class NSCalendar: NSObject {
 
     @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: calendar.hashValue) }
 
+    // MARK: Coding
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// The identifier, locale, time zone, first weekday and minimum days
+    /// in the first week, under the keys of Darwin's archives (read from
+    /// one NSKeyedArchiver made on macOS 27.0.1, printed as a property
+    /// list).
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        typealias EncodeInteger = @convention(c) (id, SEL, Int, id?) -> Void
+        typealias EncodeObject = @convention(c) (id, SEL, id?, id?) -> Void
+        let calendar = self.calendar
+        let object = unsafeBitCast(ObjC.msgSend, to: EncodeObject.self), integer = unsafeBitCast(ObjC.msgSend, to: EncodeInteger.self)
+        object(coder.id, ObjC.selector("encodeObject:forKey:"), Strings.autoreleased(CalendarIdentifiers.name(calendar.identifier)),
+               Strings.autoreleased("NS.identifier"))
+        object(coder.id, ObjC.selector("encodeObject:forKey:"), calendar.locale.map(Locales.autoreleased), Strings.autoreleased("NS.locale"))
+        object(coder.id, ObjC.selector("encodeObject:forKey:"), TimeZones.autoreleased(calendar.timeZone), Strings.autoreleased("NS.timezone"))
+        integer(coder.id, ObjC.selector("encodeInteger:forKey:"), calendar.firstWeekday, Strings.autoreleased("NS.firstwkdy"))
+        integer(coder.id, ObjC.selector("encodeInteger:forKey:"), calendar.minimumDaysInFirstWeek, Strings.autoreleased("NS.mindays"))
+    }
+
+    /// From a keyed archive: nil for an identifier that names no calendar.
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> UnsafeMutableRawPointer? {
+        typealias DecodeInteger = @convention(c) (id, SEL, id?) -> Int
+        typealias DecodeObject = @convention(c) (id, SEL, id?, id?) -> id?
+        func object(_ key: String, _ cls: Class) -> id? {
+            unsafeBitCast(ObjC.msgSend, to: DecodeObject.self)(coder.id, ObjC.selector("decodeObjectOfClass:forKey:"),
+                                                                UnsafeMutableRawPointer(cls), Strings.autoreleased(key))
+        }
+        func integer(_ key: String) -> Int? {
+            let key = Strings.autoreleased(key)
+            guard ObjC.sendBool(coder.id, ObjC.selector("containsValueForKey:"), key) else { return nil }
+            return unsafeBitCast(ObjC.msgSend, to: DecodeInteger.self)(coder.id, ObjC.selector("decodeIntegerForKey:"), key)
+        }
+        guard let name = Strings.value(of: object("NS.identifier", Strings.stringClass)),
+              let identifier = CalendarIdentifiers.identifier(name) else { return nil }
+        var calendar = Calendar(identifier: identifier)
+        calendar.timeZone = TimeZones.zone(object("NS.timezone", TimeZones.zoneClass)) ?? TimeZones.current
+        calendar.locale = object("NS.locale", Locales.localeClass).map { Locales.locale($0) }
+        if let first = integer("NS.firstwkdy"), (1...7).contains(first) { calendar.firstWeekday = first }
+        if let days = integer("NS.mindays"), (1...7).contains(days) { calendar.minimumDaysInFirstWeek = days }
+        Storage.set(objcObject, CalendarStorage(calendar))
+        // The receiver's wrapper adopted its reference; the result is +1.
+        return ObjC.retain(objcObject)
+    }
+
     @ObjCMethod("copyWithZone:")
     func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjC.retain(Calendars.autoreleased(calendar))! }
 
@@ -553,6 +601,26 @@ final class DateComponentsBox {
 
     static func set(_ object: id, _ component: Calendar.Component, _ value: Int) {
         box(object).components.setValue(value == dateComponentUndefined ? nil : value, for: component)
+    }
+
+    /// The keys of a keyed archive's integer components, as Darwin's
+    /// NSDateComponents names them (read from archives NSKeyedArchiver made
+    /// on macOS 27.0.1, printed as property lists). An undefined component
+    /// has no key; the deprecated week is "NS.week".
+    static let archiveKeys: [(key: String, component: Calendar.Component)] = [
+        ("NS.era", .era), ("NS.year", .year), ("NS.month", .month), ("NS.day", .day), ("NS.hour", .hour),
+        ("NS.minute", .minute), ("NS.second", .second), ("NS.nanosec", .nanosecond), ("NS.weekday", .weekday),
+        ("NS.weekdayOrdinal", .weekdayOrdinal), ("NS.quarter", .quarter), ("NS.weekOfMonth", .weekOfMonth),
+        ("NS.weekOfYear", .weekOfYear), ("NS.yearForWOY", .yearForWeekOfYear), ("NS.dayOfYear", .dayOfYear),
+    ]
+
+    /// The components as -isEqual: and -hash take them: a leap month that
+    /// was set to NO is one that was never set, as on Darwin, where a new
+    /// object equals one given NO and hashes the same (macOS 27.0.1).
+    var compared: DateComponents {
+        var compared = components
+        if compared.isLeapMonth != true { compared.isLeapMonth = nil }
+        return compared
     }
 }
 
@@ -654,10 +722,71 @@ public final class NSDateComponents: NSObject {
     @ObjCMethod("isEqual:")
     func isEqual(_ other: ObjCObject?) -> Bool {
         guard let other = Storage.get(other?.id, as: DateComponentsBox.self) else { return false }
-        return other.components == box.components && other.week == box.week && other.repeatedDay == box.repeatedDay
+        return other.compared == box.compared && other.week == box.week && other.repeatedDay == box.repeatedDay
     }
 
-    @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: box.components.hashValue) }
+    @ObjCMethod("hash") func hash() -> UInt { UInt(bitPattern: box.compared.hashValue) }
+
+    // MARK: Coding
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// Each defined component under its key, "NS.leapMonth" as an integer
+    /// and "NS.repeatedDay" as a boolean whether set or not, and the
+    /// calendar and time zone, when there are any, as "NS.calendar" and
+    /// "NS.timezone": the keys of Darwin's archives.
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        typealias EncodeInteger = @convention(c) (id, SEL, Int, id?) -> Void
+        typealias EncodeBool = @convention(c) (id, SEL, Bool, id?) -> Void
+        typealias EncodeObject = @convention(c) (id, SEL, id?, id?) -> Void
+        let box = self.box
+        func integer(_ value: Int, _ key: String) {
+            unsafeBitCast(ObjC.msgSend, to: EncodeInteger.self)(coder.id, ObjC.selector("encodeInteger:forKey:"), value, Strings.autoreleased(key))
+        }
+        func object(_ object: id?, _ key: String) {
+            guard let object else { return }
+            unsafeBitCast(ObjC.msgSend, to: EncodeObject.self)(coder.id, ObjC.selector("encodeObject:forKey:"), object, Strings.autoreleased(key))
+        }
+        object(box.components.calendar.map(Calendars.autoreleased), "NS.calendar")
+        object(box.components.timeZone.map(TimeZones.autoreleased), "NS.timezone")
+        for (key, component) in DateComponentsBox.archiveKeys {
+            if let value = box.components.value(for: component) { integer(value, key) }
+        }
+        if let week = box.week { integer(week, "NS.week") }
+        integer(box.components.isLeapMonth == true ? 1 : 0, "NS.leapMonth")
+        unsafeBitCast(ObjC.msgSend, to: EncodeBool.self)(coder.id, ObjC.selector("encodeBool:forKey:"), box.repeatedDay,
+                                                          Strings.autoreleased("NS.repeatedDay"))
+    }
+
+    /// From a keyed archive: a component with no key stays undefined, and
+    /// the leap month is set only by a YES, as Darwin's description of a
+    /// decoded object shows it (macOS 27.0.1).
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> Self {
+        typealias DecodeInteger = @convention(c) (id, SEL, id?) -> Int
+        typealias DecodeObject = @convention(c) (id, SEL, id?, id?) -> id?
+        let box = self.box
+        func integer(_ key: String) -> Int? {
+            let key = Strings.autoreleased(key)
+            guard ObjC.sendBool(coder.id, ObjC.selector("containsValueForKey:"), key) else { return nil }
+            let value = unsafeBitCast(ObjC.msgSend, to: DecodeInteger.self)(coder.id, ObjC.selector("decodeIntegerForKey:"), key)
+            return value == dateComponentUndefined ? nil : value
+        }
+        func object(_ key: String, _ cls: Class) -> id? {
+            unsafeBitCast(ObjC.msgSend, to: DecodeObject.self)(coder.id, ObjC.selector("decodeObjectOfClass:forKey:"),
+                                                                UnsafeMutableRawPointer(cls), Strings.autoreleased(key))
+        }
+        box.components.calendar = Calendars.calendar(object("NS.calendar", Calendars.calendarClass))
+        box.components.timeZone = TimeZones.zone(object("NS.timezone", TimeZones.zoneClass))
+        for (key, component) in DateComponentsBox.archiveKeys {
+            if let value = integer(key) { box.components.setValue(value, for: component) }
+        }
+        box.week = integer("NS.week")
+        if let leap = integer("NS.leapMonth"), leap != 0 { box.components.isLeapMonth = true }
+        box.repeatedDay = ObjC.sendBool(coder.id, ObjC.selector("decodeBoolForKey:"), Strings.autoreleased("NS.repeatedDay"))
+        return self
+    }
 
     /// Darwin's form: the class, then each set component on its own line.
     @ObjCMethod("description")
