@@ -64,6 +64,8 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
     var descriptor = perry_m2v_texture_descriptor()
     var label: String?
     var framebufferOnly = false
+    /// The command buffer that last wrote it, or may have.
+    weak var drawnBy: MTLCommandBuffer?
     /// The IOSurface (retained) the texture was made over, and its plane.
     var surface: UnsafeMutableRawPointer?
     var surfacePlane = 0
@@ -212,6 +214,15 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
                                       UInt64(mipmapLevel), UInt64(slice), $0)
         }
         if let message { metalWarning("getBytes: \(message)") }
+    }
+
+    /// Perry's, for a drawable over the texture that is told to present
+    /// before the committed work that draws it is done, as an app may from
+    /// the command buffer's scheduled handler: presents it then. False when
+    /// there is nothing to wait for.
+    @ObjCMethod("_perryPresentWhenDrawn:") func presentWhenDrawn(_ drawable: NSObject?) -> Bool {
+        guard let drawable, let drawnBy else { return false }
+        return drawnBy.whenCompleted { MTLCommandBuffer.present(drawable) }
     }
 
     /// Perry's, for CAMetalLayer: the 2D texture's pixels as they are, rows

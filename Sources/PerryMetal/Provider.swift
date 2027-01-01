@@ -22,6 +22,7 @@ func providerWillStart(_ info: perry_startup_info) -> Bool {
     }
     DispatchData.createMap = symbol(libdispatch, "_dispatch_data_create_map")
         .map { unsafeBitCast($0, to: DispatchData.CreateMap.self) }
+    Devices.forMac = info.version >= 4 && info.main_platform == 1
     IOSurfaces.lookup = { symbol("/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface", $0) }
     return true
 }

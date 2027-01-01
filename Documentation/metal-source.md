@@ -30,7 +30,8 @@ by the source's bytes:
 - `<key>.metal`: the source, with the macros of its `MTLCompileOptions`
 - `<key>.metallib`: compiled on a Mac by `Scripts/compile-metal-sources.sh`.
   It is used when it is there.
-- `<key>.perry<n>.metallib`: compiled by Perry. `n` is
+- `<key>.perry<n>.metallib`: compiled by Perry, or `<key>-<hash>.perry<n>.metallib`
+  with the function constants' values the hash is of. `n` is
   `ShaderCompiler.version`, which goes up when the compiler's output changes.
 - `header-<hash>.pch`, and the `.h` it is from: the standard library's header,
   precompiled, about 9 MB. The hash is of the header, its options and the clang.
@@ -51,8 +52,11 @@ buffers, threadgroup memory and atomics, SIMD group and quad functions, and the
 math, geometric, relational, integer, packing and texture functions of the
 standard library.
 
-A source that uses one of these is refused, with an error that names it: function
-constants, `host_name`, arrays of textures or samplers as arguments, imageblocks
+Function constants are built in: a source that has them is compiled again for each
+set of values a function is made with. One that isn't set is 0, and an argument
+that depends on one is always there.
+
+A source that uses one of these is refused, with an error that names it: `host_name`, arrays of textures or samplers as arguments, imageblocks
 and tile functions, mesh and object functions, tessellation, ray tracing, visible
 and intersection functions, indirect command buffers in a shader, tensors,
 cooperative matrices, and one pointer that is to two address spaces.

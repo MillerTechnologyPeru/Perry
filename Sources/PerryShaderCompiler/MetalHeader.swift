@@ -119,6 +119,16 @@ enum MetalHeader {
     template<> struct extent<const void> { enum { size = 1, align = 1 }; };
     // The type a function of floats takes an argument as.
     template<class T> struct real { typedef float type; }; template<> struct real<half> { typedef half type; };
+    // What indexing a vector to write to it gives. bool's has eight lanes
+    // to a byte, so it has no bool to refer to.
+    template<class V, class T> struct lane { typedef T &type; static PERRY_INLINE T &of(V &v, size_t i) { return ((T *)&v)[i]; } };
+    template<class V> struct lane<V, bool> {
+        typedef lane type; V &v; size_t i;
+        static PERRY_INLINE lane of(V &v, size_t i) { return lane{v, i}; }
+        PERRY_INLINE operator bool() const { return v.v[i]; }
+        PERRY_INLINE lane &operator=(bool b) { v.set(i, b); return *this; }
+        PERRY_INLINE lane &operator=(const lane &o) { return *this = bool(o); }
+    };
     template<class T, class S, PERRY_ARITH(S)> PERRY_INLINE void put(T *&p, S s) { *p++ = T(s); }
     template<class T, class U> PERRY_INLINE void put(T *&p, const vec<U, 2> &o) { p[0] = T(o.v[0]); p[1] = T(o.v[1]); p += 2; }
     template<class T, class U> PERRY_INLINE void put(T *&p, const vec<U, 3> &o) { p[0] = T(o.v[0]); p[1] = T(o.v[1]); p[2] = T(o.v[2]); p += 3; }
@@ -143,7 +153,8 @@ enum MetalHeader {
         template<class A, class B, class... R, class = typename _impl::enable<(sizeof...(R) + 2 < \(n)), int>::type>
         PERRY_INLINE vec(const A &a, const B &b, const R &... r) { T t[\(n)]; _impl::fill(t, a, b, r...); v = raw{\(each { "t[\($0)]" })}; }
         PERRY_INLINE T operator[](size_t i) const { return v[i]; }
-        PERRY_INLINE T &operator[](size_t i) { return ((T *)this)[i]; }
+        PERRY_INLINE typename _impl::lane<vec, T>::type operator[](size_t i) { return _impl::lane<vec, T>::of(*this, i); }
+        PERRY_INLINE void set(size_t i, T a) { v = raw{\(each { "i == \($0) ? a : T(v[\($0)])" })}; }
         PERRY_INLINE vec operator-() const { return vec(-v); }
         PERRY_INLINE vec operator+() const { return *this; }
         PERRY_INLINE vec operator~() const { return vec(~v); }
@@ -182,7 +193,13 @@ enum MetalHeader {
                     else { get = "\(type)(__builtin_shufflevector(v, v, \(pick.map(String.init).joined(separator: ", "))))" }
                     out += "PERRY_INLINE \(type) _g\(name)() const { return \(get); } "
                     if Set(pick).count == k {
-                        let set = k == 1 ? "\(lane(pick[0])) = a;" : pick.enumerated().map { "\(lane($0.element)) = a.v[\($0.offset)];" }.joined(separator: " ")
+                        // A whole vector at a time: clang 21 writes IR it
+                        // then refuses for one lane of a vector of bool.
+                        let set = packed
+                            ? (k == 1 ? "\(lane(pick[0])) = a;" : pick.enumerated().map { "\(lane($0.element)) = a.v[\($0.offset)];" }.joined(separator: " "))
+                            : "v = raw{" + (0..<n).map { i in
+                                pick.firstIndex(of: i).map { k == 1 ? "a" : "T(a.v[\($0)])" } ?? "T(v[\(i)])"
+                            }.joined(separator: ", ") + "};"
                         out += "PERRY_INLINE void _s\(name)(\(type) a) { \(set) } __declspec(property(get = _g\(name), put = _s\(name))) \(type) \(name);\n"
                     } else {
                         out += "__declspec(property(get = _g\(name))) \(type) \(name);\n"

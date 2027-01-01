@@ -56,12 +56,26 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
     /// table for the family is exact on the device; and always Apple1 to
     /// Apple3 and Common1 and Common2, whose features a Vulkan 1.2 device
     /// has (not Apple4's imageblocks and tile shaders), and which apps choose
-    /// their renderers by, every iOS 16 device having Apple4.
+    /// their renderers by, every iOS 16 device having Apple4. A Mac program
+    /// is also told Mac1 and Mac2, which every Mac has and games choose BC
+    /// textures by, where the device takes those.
     @ObjCMethod("supportsFamily:") func supportsFamily(_ family: Int) -> Bool {
-        let answer = [1001, 1002, 1003, 3001, 3002].contains(family) || M2V.api.device_supports_family(handle, Int64(family))
+        let answer = [1001, 1002, 1003, 3001, 3002].contains(family) || [2001, 2002].contains(family) && Devices.forMac && takesBC || M2V.api.device_supports_family(handle, Int64(family))
         Trace.log("supportsFamily:\(family)", "\(answer)")
         return answer
     }
+
+    /// Whether the device makes BC3 textures.
+    private lazy var takesBC: Bool = {
+        var descriptor = perry_m2v_texture_descriptor()
+        (descriptor.texture_type, descriptor.pixel_format) = (2, 134) // 2D, BC3_RGBA
+        (descriptor.width, descriptor.height, descriptor.depth) = (4, 4, 1)
+        (descriptor.mipmap_level_count, descriptor.sample_count, descriptor.array_length) = (1, 1, 1)
+        descriptor.usage = 1
+        guard let texture = M2V.call({ M2V.api.device_new_texture(handle, &descriptor, $0) }).0 else { return false }
+        M2V.api.texture_release(texture)
+        return true
+    }()
 
     // Legacy Mac clients such as wgpu use this feature set to select
     // desktop resource limits. The backend does not certify the full
@@ -233,16 +247,18 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
         makeLibrary(source: source, options: options?.shaderOptions() ?? ShaderOptions(), error)
     }
 
-    private func makeLibrary(source: String?, options: ShaderOptions,
-                             _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
+    func makeLibrary(source: String?, options: ShaderOptions,
+                     _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
         guard let source else {
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, "No source")
             return nil
         }
         Trace.log("newLibraryWithSource")
         switch SourceCache.library(for: source, options) {
-        case .compiled(let bytes):
-            return makeLibrary(bytes, error)
+        case .compiled(let bytes, let here):
+            let library = makeLibrary(bytes, error)
+            if here, source.contains("function_constant") { library?.source = (source, options) }
+            return library
         case .missing(let path, let reason):
             metalWarning("no compiled library for Metal source \(path): \(reason.prefix(400))")
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, reason)
@@ -456,6 +472,9 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
 }
 
 enum Devices {
+    /// The program is a Mac's, not iOS's. Set before it starts.
+    nonisolated(unsafe) static var forMac = false
+
     /// Every device, preferred first; none without metal2vulkan or Vulkan.
     nonisolated(unsafe) static let all: [MTLDevice] = {
         guard let api = perry_metal2vulkan()?.pointee else {
@@ -468,7 +487,11 @@ enum Devices {
             metalWarning("no Metal devices: \(message ?? "metal2vulkan found no Vulkan 1.2 device")")
             return []
         }
-        return handles.prefix(Int(min(count, Int64(handles.count)))).compactMap { $0 }.map { MTLDevice(handle: $0) }
+        let devices = handles.prefix(Int(min(count, Int64(handles.count)))).compactMap { $0 }.map { MTLDevice(handle: $0) }
+        if let first = devices.first, first.properties.kind == 3 {
+            metalWarning("drawing on the CPU (\(first.name())), which is slow: no GPU has a Vulkan driver with what metal2vulkan needs")
+        }
+        return devices
     }()
 }
 

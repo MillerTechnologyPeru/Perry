@@ -87,7 +87,6 @@ struct ShaderCompilerTests {
     }
 
     @Test("What is not supported is an error that names it", arguments: [
-        ("constant int n [[function_constant(0)]]; fragment float4 f() { return n; }", "function_constant"),
         ("fragment float4 f(array<texture2d<float>, 2> t [[texture(0)]]) { return 0; }", "array<texture2d<float>,2>"),
         ("fragment float4 f(Missing in [[stage_in]]) { return 0; }", "in"),
     ])
@@ -139,6 +138,70 @@ struct ShaderCompilerTests {
         #expect(throws: ShaderCompiler.Failure.self) {
             try ShaderCompiler.compile(source.replacingOccurrences(of: "clip.yx", with: "clip.xx"))
         }
+    }
+
+    /// As Unity writes them, for where a render pass's outputs go.
+    private static let remapped = """
+    #include <metal_stdlib>
+    using namespace metal;
+    constant uint32_t remap [[ function_constant(1) ]];
+    constant const uint remap_0 = (remap >> 4) & 0xF;
+    constant bool tinted [[function_constant(tint_index)]];
+    constant float2 scale [[function_constant(3)]];
+    struct Out { float4 color [[ color(remap_0) ]]; };
+    fragment Out paint(constant float4 &tint [[buffer(remap_0 + 1)]]) {
+        Out out;
+        out.color = is_function_constant_defined(tinted) && tinted ? tint * scale.x : float4(scale, 0, 1);
+        return out;
+    }
+    """
+
+    @Test("Function constants have the values given, in attributes' indexes too")
+    func functionConstants() throws {
+        let set = [ShaderConstant(index: 1, name: nil, value: "50u"), ShaderConstant(index: nil, name: "tinted", value: "true")]
+        let entry = try #require(try SourceRewriter(Self.remapped, constants: set).entries.first)
+        #expect(entry.outputs.first?.attribute("color") == "3")
+        #expect(entry.parameters.first?.index == 4)
+        let plain = try #require(try SourceRewriter(Self.remapped).entries.first)
+        #expect(plain.outputs.first?.attribute("color") == "0")
+    }
+
+    @Test("A source with function constants compiles for each set of values", .enabled(if: hasClang, "needs clang"))
+    func specialized() throws {
+        var options = ShaderOptions()
+        let plain = try ShaderCompiler.compile(Self.remapped, options)
+        options.constants = [ShaderConstant(index: 1, name: nil, value: "16u"), ShaderConstant(index: nil, name: "tinted", value: "true"),
+                             ShaderConstant(index: 3, name: nil, value: "__builtin_bit_cast(float, 0x3f000000u), __builtin_bit_cast(float, 0x3f800000u)")]
+        #expect(try ShaderCompiler.compile(Self.remapped, options) != plain)
+    }
+
+    @Test("Integer expressions of constants", arguments: [
+        ("1 + 2 * 3", 7), ("(mask >> 4) & 0xFu", 2), ("mask == 0x21 && !false ? 5 : 6", 5), ("uint(mask) % 16 | 8", 9), ("1 << 3 >> 1", 4),
+        ("mask < 3 || 2 <= 1", 0), ("-~4", 5), ("missing", nil), ("1 +", nil), ("4 / 0", nil),
+    ] as [(String, Int?)])
+    func expressions(text: String, value: Int?) {
+        let constants = ["mask": SourceRewriter.tokenize("0x21")]
+        #expect(ConstantExpression.value(of: SourceRewriter.tokenize(text), with: constants) == value)
+    }
+
+    @Test("Lanes of a vector of bool are written", .enabled(if: hasClang, "needs clang"))
+    func boolLanes() throws {
+        let library = try ShaderCompiler.compile("""
+        using namespace metal;
+        kernel void lanes(constant int4 &limit [[buffer(0)]], device uint *out [[buffer(1)]], uint3 at [[thread_position_in_grid]]) {
+            bool2 past;
+            past.xy = (int2(at.xy) >= limit.xy);
+            past.x = past.y || past.x;
+            bool4 all = bool4(past, past);
+            all.zw = all.yx;
+            all[at.x & 3] = past.x;
+            bool3 few(true);
+            few.y = all[at.y & 3];
+            if (past.x && few.y) return;
+            out[at.x] = uint(all.w) + uint(few[1]);
+        }
+        """)
+        #expect(library.starts(with: Array("MTLB".utf8)))
     }
 
     @Test("Macros and exact math are taken from the options", .enabled(if: hasClang, "needs clang"))

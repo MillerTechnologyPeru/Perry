@@ -11,6 +11,7 @@
 // libc++abi's names but are not the same objects.
 
 #include "PerryCXX.h"
+#include "perry_interface.h"
 #include "perry_wrapped.h"
 
 #include <dlfcn.h>
@@ -35,6 +36,52 @@ static const char type_descriptor[] = "St19__type_descriptor_t";
 static void *library_symbol(const char *name) {
     void *symbol = perry_wrapped_symbol(&cxx, name, NULL);
     return symbol ? symbol : perry_wrapped_symbol(&cxxabi, name, NULL);
+}
+
+// MARK: The program's operator new and delete
+
+// On Darwin, operator new and delete that a program defines replace libc++'s
+// for every library in the process, libc++ itself included: dyld binds its
+// calls to them too. The loader binds Mach-O code's calls so already;
+// libperry-c++, an ELF library, is given them here. Otherwise a string whose
+// buffer the program's inlined code made with its own operator new would be
+// freed by libc++'s append with glibc's free (Unity 6's player, whose
+// operators are in the executable and go to its memory manager).
+
+/// As libperry-c++ has them (Scripts/libcxx-zones.cpp).
+static const char *const operator_names[] = {
+    "__Znwm", "__ZdlPv", "__ZdlPvm", "__Znam", "__ZdaPv",
+    "__ZnwmSt11align_val_t", "__ZdlPvSt11align_val_t", "__ZdlPvmSt11align_val_t",
+    "__ZnamSt11align_val_t", "__ZdaPvSt11align_val_t",
+};
+enum { OPERATORS = sizeof(operator_names) / sizeof(operator_names[0]) };
+static void *program_operators[OPERATORS];
+
+/// Before any of the program's code runs.
+__attribute__((visibility("default")))
+void perry_provider_startup(const perry_startup_info *info) {
+    if (sizeof(void *) != 8 || !info || info->version < 2 || !info->lookup_symbol) return;
+    _Bool any = 0;
+    for (int i = 0; i < OPERATORS; i++) {
+        void *found = info->lookup_symbol(NULL, operator_names[i]);
+        // One a provider has is in an ELF library, which dladdr knows; a
+        // Mach-O image's is not.
+        Dl_info library;
+        if (!found || dladdr(found, &library)) continue;
+        program_operators[i] = found;
+        any = 1;
+    }
+    if (!any) return;
+    void (*use)(void *const *) = (void (*)(void *const *))library_symbol("_perry_cxx_use_operators");
+    if (use) use(program_operators);
+    else fprintf(stderr, "perry: libc++: libperry-c++ is too old to use the program's operator new\n");
+}
+
+/// The operator Mach-O code gets by this name.
+static void *operator_symbol(const char *name) {
+    for (int i = 0; i < OPERATORS; i++)
+        if (program_operators[i] && strcmp(name, operator_names[i]) == 0) return program_operators[i];
+    return library_symbol(name);
 }
 
 // MARK: Locks
@@ -241,7 +288,7 @@ static void make_thread_data(void) {
     int (*key_create)(unsigned long *, void (*)(void *)) =
         (int (*)(unsigned long *, void (*)(void *)))system_symbol("_pthread_key_create");
     thread_struct_destroy = (void *(*)(void *))library_symbol("__ZNSt3__115__thread_structD1Ev");
-    operator_delete = (void (*)(void *))library_symbol("__ZdlPv");
+    operator_delete = (void (*)(void *))operator_symbol("__ZdlPv");
     if (!thread_struct_destroy || !operator_delete || key_create(&thread_data.key, thread_struct_at_exit) != 0) {
         fprintf(stderr, "perry: libc++: no thread data key for Darwin code\n");
         abort();
@@ -326,8 +373,8 @@ static void load_future(void) {
     if (loaded) return;
     load_darwin();
     darwin_cond_init = (int (*)(darwin_cond *, const void *))system_symbol("_pthread_cond_init");
-    operator_new = (void *(*)(size_t))library_symbol("__Znwm");
-    operator_delete = (void (*)(void *))library_symbol("__ZdlPv");
+    operator_new = (void *(*)(size_t))operator_symbol("__Znwm");
+    operator_delete = (void (*)(void *))operator_symbol("__ZdlPv");
     exception_increment = (void (*)(void *))library_symbol("___cxa_increment_exception_refcount");
     exception_decrement = (void (*)(void *))library_symbol("___cxa_decrement_exception_refcount");
     if (!darwin_cond_init || !operator_new || !operator_delete || !exception_increment || !exception_decrement) {

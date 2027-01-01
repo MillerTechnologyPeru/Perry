@@ -235,6 +235,25 @@ open class NSEvent: NSObject {
     @ObjCMethod("clickCount") func eventClickCount() -> Int { clickCount }
     /// Perry's input events carry no tablet proximity identifier.
     @ObjCMethod("deviceID") func deviceID() -> UInt { 0 }
+    // A pen tablet's, which are all 0 for a mouse. Unity reads them on every
+    // click.
+    @ObjCMethod("tilt") func tilt() -> CGPoint { .zero }
+    @ObjCMethod("rotation") func rotation() -> Float { 0 }
+    @ObjCMethod("tangentialPressure") func tangentialPressure() -> Float { 0 }
+    @ObjCMethod("absoluteX") func absoluteX() -> Int { 0 }
+    @ObjCMethod("absoluteY") func absoluteY() -> Int { 0 }
+    @ObjCMethod("absoluteZ") func absoluteZ() -> Int { 0 }
+    @ObjCMethod("buttonMask") func buttonMask() -> UInt { 0 }
+    @ObjCMethod("isEnteringProximity") func isEnteringProximity() -> Bool { false }
+    @ObjCMethod("pointingDeviceType") func pointingDeviceType() -> UInt { 0 }
+    @ObjCMethod("pointingDeviceID") func pointingDeviceID() -> UInt { 0 }
+    @ObjCMethod("pointingDeviceSerialNumber") func pointingDeviceSerialNumber() -> UInt { 0 }
+    @ObjCMethod("vendorID") func vendorID() -> UInt { 0 }
+    @ObjCMethod("vendorPointingDeviceType") func vendorPointingDeviceType() -> UInt { 0 }
+    @ObjCMethod("tabletID") func tabletID() -> UInt { 0 }
+    @ObjCMethod("systemTabletID") func systemTabletID() -> UInt { 0 }
+    @ObjCMethod("uniqueID") func uniqueID() -> UInt64 { 0 }
+    @ObjCMethod("capabilityMask") func capabilityMask() -> UInt { 0 }
     @ObjCMethod("pressure") func pressure() -> Float { type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0 }
     @ObjCMethod("deltaX") func eventDeltaX() -> CGFloat { deltaX }
     @ObjCMethod("deltaY") func eventDeltaY() -> CGFloat { deltaY }

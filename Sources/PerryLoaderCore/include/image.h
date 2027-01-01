@@ -97,6 +97,7 @@ typedef struct perry_image {
     bool initializing;
     bool searching;      // a symbol is being looked up in it for perry_native_frameworks_lookup
     bool map_notified;   // announced to the providers' image_map hooks
+    bool stood_in_for;   // loaded for the provider that stands in for it (lookup_shipped_symbol), which alone looks in it
 } perry_image;
 
 typedef struct perry_loader {

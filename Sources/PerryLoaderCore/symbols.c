@@ -1302,7 +1302,8 @@ perry_symbol perry_resolve(perry_loader *loader, perry_image *image, int ordinal
         // Flat and weak lookups search every image in load order, then providers.
         library = ordinal == BIND_SPECIAL_DYLIB_WEAK_LOOKUP ? "<weak>" : "<flat>";
         for (perry_image *img = loader->images; img && !sym.found; img = img->next)
-            perry_exports_lookup(loader, img, name, &sym, 0);
+            if (!img->stood_in_for)
+                perry_exports_lookup(loader, img, name, &sym, 0);
         for (uint32_t i = 0; i < loader->provider_count && !sym.found; i++)
             if (loader->providers[i]->handle)
                 provider_lookup(loader, loader->providers[i], name, &sym);

@@ -1,10 +1,12 @@
 // Turns preprocessed Metal Shading Language into C++ that stock clang
-// compiles against MetalHeader. Metal's own syntax goes three ways:
+// compiles against MetalHeader. Metal's own syntax goes four ways:
 //
 // - Address spaces are dropped. AIRText puts them back once the program is
 //   one function per entry point and each pointer's origin is known.
 // - Attributes are read and removed. What they say of each entry point's
 //   arguments is kept as an Entry.
+// - Function constants become constants with the values given: a source is
+//   compiled again for each set of them.
 // - Each entry point gets a glue function that takes every argument by
 //   pointer or handle, for the entry AIRText writes to call, and a table of
 //   sizes and offsets that the compiler fills in.
@@ -63,11 +65,13 @@ struct SourceRewriter {
     private(set) var entries: [ShaderEntry] = []
     private(set) var output = ""
     private var samplers = 0
+    private let constants: [ShaderConstant]
 
     /// Every structure of the source, for what a buffer holds.
     var structureFields: [String: [ShaderValue]] { structures }
 
-    init(_ source: String) throws {
+    init(_ source: String, constants: [ShaderConstant] = []) throws {
+        self.constants = constants
         tokens = Self.tokenize(source)
         try rewrite()
     }
@@ -196,7 +200,7 @@ struct SourceRewriter {
     /// What this compiler does not take, by the keyword that shows it.
     private static let unsupported: Set<String> = [
         "threadgroup_imageblock", "imageblock", "object_data", "ray_data", "visible_function_table", "intersection_function_table",
-        "command_buffer", "render_command", "compute_command", "raytracing", "patch_control_point", "function_constant",
+        "command_buffer", "render_command", "compute_command", "raytracing", "patch_control_point",
     ]
 
     // MARK: Rewriting
@@ -205,6 +209,7 @@ struct SourceRewriter {
         for token in tokens where token.kind == .word && Self.unsupported.contains(token.text) {
             throw ShaderSourceError(message: "\(token.text) is not supported")
         }
+        try functionConstants()
         literals()
         readStructures()
 
@@ -251,6 +256,72 @@ struct SourceRewriter {
             at += 1
         }
         output += Self.join(out)
+    }
+
+    // MARK: Function constants
+
+    /// Gives `constant T name [[function_constant(n)]];` its value, answers
+    /// is_function_constant_defined, and works out the indexes of attributes
+    /// that are written with constants ([[color(remap & 15)]]). An argument
+    /// that is there only when a constant is true is always there.
+    private mutating func functionConstants() throws {
+        var defined: [String: Bool] = [:], out: [Token] = [], at = 0
+        while at < tokens.count {
+            // constant T name [[ function_constant ( n ) ]] ;
+            guard tokens[at].text == "constant", let open = tokens[at...].firstIndex(where: { ["(", "=", ";", "{"].contains($0.text) }),
+                  open > at + 5, tokens[open - 1].text == "function_constant", tokens[open - 2].text == "[", tokens[open - 3].text == "[",
+                  let close = matching(open), close + 3 < tokens.count, tokens[close + 3].text == ";" else {
+                out.append(tokens[at])
+                at += 1
+                continue
+            }
+            let name = tokens[open - 4], type = tokens[(at + 1)..<(open - 4)].filter { $0.text != "const" }
+            guard name.kind == .word, !type.isEmpty else { throw ShaderSourceError(message: "cannot read a function constant") }
+            let index = Int(tokens[(open + 1)..<close].map(\.text).joined())
+            let set = constants.last { $0.name.map { $0 == name.text } ?? (index != nil && $0.index == index) }
+            defined[name.text] = set != nil
+            out.append(tokens[at])
+            out += type
+            out.append(name)
+            out += Self.tokenize(" = \(Self.join(type))(\(set?.value ?? "0"));")
+            at = close + 4
+        }
+        guard !defined.isEmpty else { return }
+        tokens = out
+        out = []
+        at = 0
+        while at < tokens.count {
+            if tokens[at].text == "is_function_constant_defined", at + 3 < tokens.count, let value = defined[tokens[at + 2].text] {
+                out.append(Token(kind: .word, text: value ? "true" : "false", space: tokens[at].space))
+                at += 4
+            } else {
+                out.append(tokens[at])
+                at += 1
+            }
+        }
+        tokens = out
+
+        var values: [String: [Token]] = [:]
+        for at in tokens.indices where tokens[at].text == "constant" {
+            guard let equals = tokens[at...].firstIndex(where: { ["=", ";", "(", "{", ")", ","].contains($0.text) }), tokens[equals].text == "=",
+                  let end = tokens[equals...].firstIndex(where: { $0.text == ";" }) else { continue }
+            values[tokens[equals - 1].text] = Array(tokens[(equals + 1)..<end])
+        }
+        let indexed: Set<String> = ["color", "index", "buffer", "texture", "sampler", "threadgroup", "attribute"]
+        at = 0
+        var depth = 0
+        while at < tokens.count {
+            if tokens[at].text == "[" { depth += 1 } else if tokens[at].text == "]" { depth -= 1 }
+            if depth >= 2, indexed.contains(tokens[at].text), ["[", ","].contains(tokens[at - 1].text), at + 1 < tokens.count, tokens[at + 1].text == "(",
+               let close = matching(at + 1), close > at + 2, !(close == at + 3 && tokens[at + 2].kind == .number) {
+                let expression = Array(tokens[(at + 2)..<close])
+                guard let value = ConstantExpression.value(of: expression, with: values) else {
+                    throw ShaderSourceError(message: "\(tokens[at].text)(\(Self.join(expression))) is not a constant this compiler can work out")
+                }
+                tokens.replaceSubrange((at + 2)..<close, with: [Token(kind: .number, text: String(value), space: "")])
+            }
+            at += 1
+        }
     }
 
     /// A floating literal is a float unless it says half: Metal has no double.
