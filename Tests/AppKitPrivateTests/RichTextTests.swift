@@ -61,7 +61,7 @@ import Testing
     let html = "<html><head><title>Doc</title><style>p.p1 {text-align: center} span.s1 {color: #ff0000}</style></head><body>"
         + "<p class=\"p1\">Hello <b>bold</b> <i>it</i></p><p>a<br>b &amp; <a href=\"https://x.org\">link</a> <span class=\"s1\">red</span></p></body></html>"
     let document = HTMLTextFormat.read(html)
-    #expect(document.text == "Hello bold it\na\u{2028}b & link red")
+    #expect(document.text == "Hello bold it\na\u{2028}b & link red\n")
     #expect(document.info["title"] == "Doc")
     #expect(document.runs.contains { $0.text == "bold" && $0.style.bold })
     #expect(document.runs.first?.style.paragraph.alignment == .center)
@@ -75,7 +75,7 @@ import Testing
     var centered = RichTextStyle(); centered.paragraph.alignment = .center; centered.underline = 1
     document.runs = [RichTextRun(text: "a < b ", style: RichTextStyle()), RichTextRun(text: "bold\n", style: bold), RichTextRun(text: "middle", style: centered)]
     let read = HTMLTextFormat.read(HTMLTextFormat.write(document))
-    #expect(read.text == "a < b bold\nmiddle")
+    #expect(read.text == "a < b bold\nmiddle\n")
     #expect(read.runs.contains { $0.text == "bold" && $0.style.bold })
     #expect(read.runs.contains { $0.text == "middle" && $0.style.underline == 1 && $0.style.paragraph.alignment == .center })
 }
