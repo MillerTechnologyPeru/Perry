@@ -634,14 +634,15 @@ static char bundled_library[4096];
 static void *(*lookup_shipped_symbol)(const char *path, const char *name);
 
 /// The app's bundle, from the loader: where its libsteam_api.dylib is, in
-/// its Frameworks, in Unity's plug-in or, as older games ship it, beside
-/// its executable.
+/// its Frameworks, in Unity's plug-in, among its resources (Fields of
+/// Mistria) or, as older games ship it, beside its executable.
 __attribute__((visibility("default")))
 void perry_provider_startup(const perry_startup_info *info) {
     if (info && info->version >= 5)
         lookup_shipped_symbol = info->lookup_shipped_symbol;
     static const char *const places[] = {
         "PlugIns/steam_api.bundle/Contents/MacOS", "Plugins/steam_api.bundle/Contents/MacOS", "PlugIns", "Plugins", "Frameworks",
+        "Resources/vendor",
     };
     for (unsigned i = 0; info && info->bundle_path && i < sizeof(places) / sizeof(places[0]); i++) {
         snprintf(bundled_library, sizeof(bundled_library), "%s/Contents/%s/libsteam_api.dylib", info->bundle_path, places[i]);
@@ -1006,22 +1007,173 @@ bool darwin_SteamAPI_ManualDispatch_GetAPICallResult(HSteamPipe pipe, SteamAPICa
     return client_library.get_call_result && client_library.get_call_result(pipe, call, result, size, expected, failed);
 }
 
-// MARK: - The rest
+// MARK: - The flat C API
 
-/// Valve's flat C API (SteamAPI_ISteamUser_GetSteamID…), which games not
-/// built in C++ use, Steamworks.NET's among them: each function takes an
-/// interface and calls one of its methods, with nothing of libsteam_api's
-/// own state, so those in the app's own libsteam_api.dylib do as well with
-/// the interfaces given out here, and know the SDK's vtables. The program
-/// has to be running to load that library: a game that links it finds them
-/// by dlsym only. A trace names what is missed.
+// Games not built in C++ use Valve's flat functions. There are two kinds.
+//
+// SteamAPI_SteamUser_v023… give out an interface of the version in their
+// name. They go through libsteam_api's own state, so they are this
+// library's, made for the names a game asks for.
+//
+// SteamAPI_ISteamUser_GetSteamID… take an interface and call one of its
+// methods, with nothing of libsteam_api's own state, so those in the app's
+// own libsteam_api.dylib do as well with the interfaces given out here, and
+// know the SDK's vtables. The program has to be running to open that
+// library. Before then, as the imports of a game that links it are bound,
+// each gets a stub (flat.S), which finds the function when it is called.
+
+/// The interfaces' names in the flat functions, and their versions' strings
+/// before the number.
+static const struct {
+    const char *name, *version;
+} flat_interfaces[] = {
+    { "AppList", "STEAMAPPLIST_INTERFACE_VERSION" },
+    { "Apps", "STEAMAPPS_INTERFACE_VERSION" },
+    { "Controller", "SteamController" },
+    { "Friends", "SteamFriends" },
+    { "GameSearch", "SteamMatchGameSearch" },
+    { "HTMLSurface", "STEAMHTMLSURFACE_INTERFACE_VERSION_" },
+    { "HTTP", "STEAMHTTP_INTERFACE_VERSION" },
+    { "Input", "SteamInput" },
+    { "Inventory", "STEAMINVENTORY_INTERFACE_V" },
+    { "Matchmaking", "SteamMatchMaking" },
+    { "MatchmakingServers", "SteamMatchMakingServers" },
+    { "Music", "STEAMMUSIC_INTERFACE_VERSION" },
+    { "MusicRemote", "STEAMMUSICREMOTE_INTERFACE_VERSION" },
+    { "Networking", "SteamNetworking" },
+    { "NetworkingMessages_SteamAPI", "SteamNetworkingMessages" },
+    { "NetworkingSockets_SteamAPI", "SteamNetworkingSockets" },
+    { "NetworkingUtils_SteamAPI", "SteamNetworkingUtils" },
+    { "ParentalSettings", "STEAMPARENTALSETTINGS_INTERFACE_VERSION" },
+    { "Parties", "SteamParties" },
+    { "RemotePlay", "STEAMREMOTEPLAY_INTERFACE_VERSION" },
+    { "RemoteStorage", "STEAMREMOTESTORAGE_INTERFACE_VERSION" },
+    { "Screenshots", "STEAMSCREENSHOTS_INTERFACE_VERSION" },
+    { "Timeline", "STEAMTIMELINE_INTERFACE_V" },
+    { "UGC", "STEAMUGC_INTERFACE_VERSION" },
+    { "User", "SteamUser" },
+    { "UserStats", "STEAMUSERSTATS_INTERFACE_VERSION" },
+    { "Utils", "SteamUtils" },
+    { "Video", "STEAMVIDEO_INTERFACE_V" },
+};
+
+enum { FLAT_ACCESSORS = 64 };
+
+static struct {
+    char version[64];
+    void *interface;
+    uintptr_t generation;
+} flat_accessors[FLAT_ACCESSORS];
+
+static void *flat_accessed(unsigned index) {
+    void *interface = NULL;
+    pthread_mutex_lock(&state_lock);
+    if (steam_client) {
+        if (flat_accessors[index].generation != context_generation || !flat_accessors[index].interface) {
+            const char *version = flat_accessors[index].version;
+            flat_accessors[index].interface = handed_out(client_generic_interface(steam_user, steam_pipe, version), version);
+            flat_accessors[index].generation = context_generation;
+            TRACE("flat accessor: %s = %p", version, flat_accessors[index].interface);
+        }
+        interface = flat_accessors[index].interface;
+    }
+    pthread_mutex_unlock(&state_lock);
+    return interface;
+}
+
+/// The game server's: there is none here.
+static void *flat_no_server(void) { return NULL; }
+
+// A function for each accessor, as it is called without arguments. The
+// numbers are octal: 000 to 077.
+#define EIGHT(M, n) M(n##0) M(n##1) M(n##2) M(n##3) M(n##4) M(n##5) M(n##6) M(n##7)
+#define SIXTY_FOUR(M) EIGHT(M, 00) EIGHT(M, 01) EIGHT(M, 02) EIGHT(M, 03) EIGHT(M, 04) EIGHT(M, 05) EIGHT(M, 06) EIGHT(M, 07)
+#define FLAT_ACCESSOR(n) static void *flat_accessor_##n(void) { return flat_accessed(n); }
+#define FLAT_ACCESSOR_NAME(n) flat_accessor_##n,
+SIXTY_FOUR(FLAT_ACCESSOR)
+static void *(*const flat_accessor_functions[FLAT_ACCESSORS])(void) = { SIXTY_FOUR(FLAT_ACCESSOR_NAME) };
+
+/// The accessor a name such as _SteamAPI_SteamUser_v023 stands for.
+static void *flat_accessor(const char *name) {
+    static const char prefix[] = "_SteamAPI_Steam";
+    if (strncmp(name, prefix, sizeof(prefix) - 1) != 0)
+        return NULL;
+    const char *interface = name + sizeof(prefix) - 1;
+    const char *number = strrchr(interface, '_');
+    if (!number || number[1] != 'v' || !number[2] || number[2 + strspn(number + 2, "0123456789")] != 0)
+        return NULL;
+    if (strncmp(interface, "GameServer", 10) == 0)
+        return (void *)flat_no_server;
+    size_t length = (size_t)(number - interface);
+    for (size_t i = 0; i < sizeof(flat_interfaces) / sizeof(*flat_interfaces); i++) {
+        if (strlen(flat_interfaces[i].name) != length || strncmp(flat_interfaces[i].name, interface, length) != 0)
+            continue;
+        char version[sizeof(flat_accessors[0].version)];
+        if (snprintf(version, sizeof(version), "%s%s", flat_interfaces[i].version, number + 2) >= (int)sizeof(version))
+            return NULL;
+        void *function = NULL;
+        pthread_mutex_lock(&state_lock);
+        for (unsigned j = 0; j < FLAT_ACCESSORS && !function; j++) {
+            if (!flat_accessors[j].version[0])
+                strcpy(flat_accessors[j].version, version);
+            if (strcmp(flat_accessors[j].version, version) == 0)
+                function = (void *)flat_accessor_functions[j];
+        }
+        pthread_mutex_unlock(&state_lock);
+        return function;
+    }
+    return NULL;
+}
+
+/// A flat function of the app's own libsteam_api.dylib.
+static void *flat_method(const char *name) {
+    return lookup_shipped_symbol ? lookup_shipped_symbol(bundled_library, name) : NULL;
+}
+
+#if defined(__aarch64__) || defined(__x86_64__)
+enum { FLAT_SLOTS = 1024, FLAT_STUB_SIZE = 16 };    // as in flat.S
+
+extern char perry_steam_flat_stubs[];
+extern void *perry_steam_flat_targets[FLAT_SLOTS];
+static char *flat_names[FLAT_SLOTS];
+
+void *perry_steam_flat_resolve(uint64_t slot) __attribute__((visibility("hidden")));
+void *perry_steam_flat_resolve(uint64_t slot) {
+    void *function = flat_method(flat_names[slot]);
+    if (!function) {
+        fflush(stdout);
+        fprintf(stderr, "perry: unimplemented: %s (%s)\n", flat_names[slot], bundled_library);
+        abort();
+    }
+    TRACE("%s is the app's own", flat_names[slot]);
+    __atomic_store_n(&perry_steam_flat_targets[slot], function, __ATOMIC_RELEASE);
+    return function;
+}
+
+static void *flat_stub(const char *name) {
+    void *stub = NULL;
+    pthread_mutex_lock(&state_lock);
+    for (unsigned i = 0; i < FLAT_SLOTS && !stub; i++) {
+        if (!flat_names[i] && !(flat_names[i] = strdup(name)))
+            break;
+        if (strcmp(flat_names[i], name) == 0)
+            stub = perry_steam_flat_stubs + i * FLAT_STUB_SIZE;
+    }
+    pthread_mutex_unlock(&state_lock);
+    return stub;
+}
+#else
+static void *flat_stub(const char *name) { (void)name; return NULL; }
+#endif
+
+/// The flat functions, which the loader asks for as it does for every
+/// import this library does not define. A trace names what is missed.
 __attribute__((visibility("default")))
 void *perry_provider_symbol(const char *name) {
-    if (lookup_shipped_symbol && strncmp(name, "_SteamAPI_ISteam", 16) == 0) {
-        void *function = lookup_shipped_symbol(bundled_library, name);
-        if (function)
-            return function;
-    }
-    TRACE("no %s", name);
-    return NULL;
+    void *function = flat_accessor(name);
+    if (!function && strncmp(name, "_SteamAPI_ISteam", 16) == 0)
+        function = lookup_shipped_symbol ? flat_method(name) : flat_stub(name);
+    if (!function)
+        TRACE("no %s", name);
+    return function;
 }
