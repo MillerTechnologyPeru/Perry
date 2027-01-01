@@ -49,6 +49,11 @@ static void *open_library(void) {
 }
 
 static void load(void) {
+    // metal2vulkan needs 8- and 16-bit storage. Mesa's Turnip has both on
+    // every Adreno 6xx, but leaves them off for some (the 618) unless it's
+    // told otherwise, and the device would then be the CPU. Other drivers
+    // don't read this.
+    setenv("FD_DEV_FEATURES", "storage_16bit=1:storage_8bit=1", 0);
     void *library = open_library();
     if (!library)
         return;
