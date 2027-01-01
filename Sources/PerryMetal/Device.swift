@@ -247,10 +247,6 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
         makeLibrary(source: source, options: options?.shaderOptions() ?? ShaderOptions(), error)
     }
 
-    private func makeLibrary(_ compiled: ([UInt8], here: Bool), _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
-        makeLibrary(compiled.0, error)
-    }
-
     func makeLibrary(source: String?, options: ShaderOptions,
                      _ error: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> MTLLibrary? {
         guard let source else {
@@ -259,8 +255,10 @@ open class MTLDevice: NSObject, MTLDeviceProtocol {
         }
         Trace.log("newLibraryWithSource")
         switch SourceCache.library(for: source, options) {
-        case .compiled(let bytes):
-            return makeLibrary(bytes, error)
+        case .compiled(let bytes, let here):
+            let library = makeLibrary(bytes, error)
+            if here, source.contains("function_constant") { library?.source = (source, options) }
+            return library
         case .missing(let path, let reason):
             metalWarning("no compiled library for Metal source \(path): \(reason.prefix(400))")
             Errors.store(error, MetalConstants.MTLLibraryErrorDomain, LibraryError.compileFailure, reason)
