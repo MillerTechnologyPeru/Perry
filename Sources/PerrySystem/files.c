@@ -2338,7 +2338,35 @@ enum {
     DARWIN_COPYFILE_DATA = 1 << 3,
 };
 
-static int copy_file_data(int from, int to, uint32_t flags) {
+/// copyfile_state_t: what copyfile_state_get answers of the last copy.
+typedef struct {
+    off_t copied;
+} copyfile_state;
+
+void *darwin_copyfile_state_alloc(void) DARWIN_SYMBOL(copyfile_state_alloc);
+void *darwin_copyfile_state_alloc(void) { return calloc(1, sizeof(copyfile_state)); }
+int darwin_copyfile_state_free(void *state) DARWIN_SYMBOL(copyfile_state_free);
+int darwin_copyfile_state_free(void *state) { free(state); return 0; }
+
+// copyfile_state_get(state, flag, out): the bytes copied, which Rust's
+// fs::copy returns. Nothing else is kept.
+int darwin_copyfile_state_get(copyfile_state *state, uint32_t flag, void *out) DARWIN_SYMBOL(copyfile_state_get);
+int darwin_copyfile_state_get(copyfile_state *state, uint32_t flag, void *out) {
+    enum { DARWIN_COPYFILE_STATE_COPIED = 8 };
+    if (!state || !out) {
+        errno = EFAULT;
+        return -1;
+    }
+    if (flag != DARWIN_COPYFILE_STATE_COPIED) {
+        errno = EINVAL;
+        return -1;
+    }
+    *(int64_t *)out = state->copied;
+    return 0;
+}
+
+static int copy_file_data(int from, int to, copyfile_state *state, uint32_t flags) {
+    if (state) state->copied = 0;
     if (flags & DARWIN_COPYFILE_DATA) {
         char buffer[65536];
         off_t offset = 0;
@@ -2358,6 +2386,7 @@ static int copy_file_data(int from, int to, uint32_t flags) {
                 done += put;
             }
             offset += got;
+            if (state) state->copied = offset;
         }
         if (ftruncate(to, offset) != 0) return -1;
     }
@@ -2372,14 +2401,12 @@ static int copy_file_data(int from, int to, uint32_t flags) {
 // starts. Unity copies its cache files so.
 int darwin_fcopyfile(int from, int to, void *state, uint32_t flags) DARWIN_SYMBOL(fcopyfile);
 int darwin_fcopyfile(int from, int to, void *state, uint32_t flags) {
-    (void)state;
-    return copy_file_data(from, to, flags);
+    return copy_file_data(from, to, state, flags);
 }
 
 // copyfile(from, to, state, flags): by path, making the destination.
 int darwin_copyfile(const char *from, const char *to, void *state, uint32_t flags) DARWIN_SYMBOL(copyfile);
 int darwin_copyfile(const char *from, const char *to, void *state, uint32_t flags) {
-    (void)state;
     if (!from || !to) {
         errno = EINVAL;
         return -1;
@@ -2394,13 +2421,26 @@ int darwin_copyfile(const char *from, const char *to, void *state, uint32_t flag
         errno = saved;
         return -1;
     }
-    int result = copy_file_data(in, out, flags);
+    int result = copy_file_data(in, out, state, flags);
     int saved = errno;
     close(in);
     close(out);
     errno = saved;
     return result;
 }
+
+// fclonefileat(from, directory, to, flags): a copy that shares its blocks.
+// Only APFS makes them; as on Darwin's other file systems, programs are
+// told so and copy the data.
+int darwin_fclonefileat(int from, int directory, const char *to, uint32_t flags) DARWIN_SYMBOL(fclonefileat);
+int darwin_fclonefileat(int from, int directory, const char *to, uint32_t flags) {
+    (void)from, (void)directory, (void)to, (void)flags;
+    errno = ENOTSUP;
+    return -1;
+}
+
+int darwin_chroot(const char *path) DARWIN_SYMBOL(chroot);
+int darwin_chroot(const char *path) { return chroot(path); }
 
 // MARK: - The transitional names
 
@@ -2834,13 +2874,6 @@ int darwin_shm_unlink(const char *name) {
     shared_memory_name(name, path, sizeof path);
     return shm_unlink(path);
 }
-
-// The current copyfile implementation does not keep per-copy metadata, but
-// libc++ still allocates and releases an opaque state around fcopyfile.
-void *darwin_copyfile_state_alloc(void) DARWIN_SYMBOL(copyfile_state_alloc);
-void *darwin_copyfile_state_alloc(void) { return calloc(1, 1); }
-int darwin_copyfile_state_free(void *state) DARWIN_SYMBOL(copyfile_state_free);
-int darwin_copyfile_state_free(void *state) { free(state); return 0; }
 
 // Darwin uses -1/-2 for UTIME_NOW/UTIME_OMIT and -2 for AT_FDCWD.
 struct darwin_file_time { long seconds; long nanoseconds; };
