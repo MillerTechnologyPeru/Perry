@@ -291,8 +291,10 @@ enum DarwinFixtures {
     }
 
     /// The AppKit fixtures that link nothing only the providers have, so
-    /// they run on the native AppKit and its frameworks.
-    static let nativeAppKit = ["AppKitAppearance", "AppKitColorEffects", "AppKitColorPalette", "AppKitColorSpaces", "Overture"] + appKitSwift
+    /// they run on the native AppKit and its frameworks. Nameplate is only
+    /// here: it prints what an image is called, which for a provider's
+    /// classes is nothing Darwin has.
+    static let nativeAppKit = ["AppKitAppearance", "AppKitColorEffects", "AppKitColorPalette", "AppKitColorSpaces", "Nameplate", "Overture"] + appKitSwift
 
     /// Prism's scenes. Its texts scene is left out until there is a
     /// CATextLayer to draw.
