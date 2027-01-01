@@ -36,6 +36,8 @@ extension NSObject {
     @ObjCMethod("newTextureWithDescriptor:") func newTexture(descriptor: MTLTextureDescriptor) -> NSObject?
     @ObjCMethod("_perryNewDMABufTextureWithDescriptor:record:")
     func newDMABufTexture(descriptor: MTLTextureDescriptor, record: UnsafeMutablePointer<Int64>) -> NSObject?
+    @ObjCMethod("_perryPresentWhenDrawn:")
+    func presentWhenDrawn(_ drawable: NSObject) -> Bool
     @ObjCMethod("_perryReadPixels:width:height:")
     func readPixels(_ pixels: UnsafeMutableRawPointer?, width: UInt, height: UInt) -> Int
 }
@@ -387,10 +389,12 @@ open class CAMetalDrawable: NSObject, CAMetalDrawableProtocol {
         if let handler { drawable.presentedHandlers.append(handler) }
     }
 
-    /// Reads the texture and shows it, once; Metal sends this when the
-    /// command buffer that presents it has completed.
+    /// Reads the texture and shows it, once. Metal sends this when the
+    /// command buffer that presents it has completed; an app may before,
+    /// and the drawable then waits for the work that draws it.
     @ObjCMethod("present") func present() {
         guard !drawable.presented, let texture = drawable.texture, let layer = drawable.layer else { return }
+        if texture.presentWhenDrawn(self) { return }
         drawable.presented = true
         if let slot = drawable.slot {
             // The command buffer that rendered it has completed: no fence.
