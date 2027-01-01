@@ -137,26 +137,6 @@ open class MTLCommandQueue: NSObject, MTLCommandQueueProtocol {
     @ObjCMethod("insertDebugCaptureBoundary") func insertDebugCaptureBoundary() {}
 }
 
-/// A block a command buffer calls once, with the command buffer.
-final class CommandBufferHandler {
-    let block: ObjCBlock
-    let buffer: MTLCommandBuffer
-
-    init(block: ObjCBlock, buffer: MTLCommandBuffer) {
-        self.block = block
-        self.buffer = buffer
-    }
-
-    static let invoke: perry_m2v_handler = { context in
-        guard let context else { return }
-        let handler = Unmanaged<CommandBufferHandler>.fromOpaque(context).takeRetainedValue()
-        typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Void
-        ObjCRuntime.autoreleasepool {
-            handler.block.function(as: Invoke.self)(handler.block.object, handler.buffer.objcObject)
-        }
-    }
-}
-
 @ObjCClass("_MTLCommandBuffer")
 open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     var handle: perry_m2v_handle?
@@ -169,6 +149,12 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     /// to run: the queue's order guards both.
     var enqueued = false
     var submitted = false
+    /// What to call once it's scheduled and once it completes, in order.
+    /// metal2vulkan takes handlers only while no encoder is open, and Metal
+    /// at any time before the commit, so they are kept here until then.
+    private var scheduledHandlers: [(MTLCommandBuffer) -> Void] = []
+    private var completedHandlers: [(MTLCommandBuffer) -> Void] = []
+    private var completed = false
     private let lock = Lock()
 
     init(handle: perry_m2v_handle, queue: MTLCommandQueue) {
@@ -223,7 +209,7 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
             pass.color_attachments.0.clear = drawable ? (1, 0, 1, 1) : (0, 1, 0, 1)
         }
         if let texture = descriptor.colors.slots.elements[0]?.texture { dumpPass(texture) }
-        for texture in textures { keep(texture) }
+        for texture in textures { if let texture = texture as? MTLTexture { draws(texture) } else { keep(texture) } }
         // What the pass renders into a texture over an IOSurface goes to the
         // surface once the work is done.
         for case let texture? in descriptor.colors.slots.elements.values.map(\.texture) where texture.surface != nil {
@@ -263,8 +249,10 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
         Trace.checkTrigger()
         Trace.log("commit", "allocated \(Allocations.bytes >> 20) MB")
         // The resources go once the work is done.
-        keepResourcesUntilCompleted()
-        committed = true
+        lock.withLock { completedHandlers.append { $0.releaseResources() } }
+        if !scheduledHandlers.isEmpty { register(scheduled: true) }
+        register(scheduled: false)
+        lock.withLock { committed = true }
         if let queue { queue.order.commit(self) } else { submit() }
     }
 
@@ -320,12 +308,65 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     }
 
     private func addHandler(_ block: ObjCBlock, scheduled: Bool) {
-        let context = Unmanaged.passRetained(CommandBufferHandler(block: block, buffer: self)).toOpaque()
-        let add = scheduled ? M2V.api.command_buffer_add_scheduled_handler : M2V.api.command_buffer_add_completed_handler
-        let (added, message) = M2V.call { add(handle, CommandBufferHandler.invoke, context, $0) }
+        let handler: (MTLCommandBuffer) -> Void = { buffer in
+            typealias Invoke = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer?) -> Void
+            ObjCRuntime.autoreleasepool { block.function(as: Invoke.self)(block.object, buffer.objcObject) }
+        }
+        let added = lock.withLock {
+            guard !committed else { return false }
+            if scheduled { scheduledHandlers.append(handler) } else { completedHandlers.append(handler) }
+            return true
+        }
+        if !added { metalWarning("\(scheduled ? "addScheduledHandler" : "addCompletedHandler"): the command buffer is committed") }
+    }
+
+    /// Has metal2vulkan call the handlers, which keeps the command buffer
+    /// until it does.
+    private func register(scheduled: Bool) {
+        let context = Unmanaged.passRetained(self).toOpaque()
+        let (added, message) = scheduled
+            ? M2V.call { M2V.api.command_buffer_add_scheduled_handler(handle, Self.runScheduled, context, $0) }
+            : M2V.call { M2V.api.command_buffer_add_completed_handler(handle, Self.runCompleted, context, $0) }
         if !added {
-            Unmanaged<CommandBufferHandler>.fromOpaque(context).release()
-            metalWarning("\(scheduled ? "addScheduledHandler" : "addCompletedHandler"): \(message ?? "failed")")
+            Unmanaged<MTLCommandBuffer>.fromOpaque(context).release()
+            metalWarning("commit: \(scheduled ? "scheduled" : "completed") handlers: \(message ?? "failed")")
+        }
+    }
+
+    private static let runScheduled: perry_m2v_handler = { context in
+        guard let context else { return }
+        let buffer = Unmanaged<MTLCommandBuffer>.fromOpaque(context).takeRetainedValue()
+        let handlers = buffer.lock.withLock {
+            defer { buffer.scheduledHandlers = [] }
+            return buffer.scheduledHandlers
+        }
+        for handler in handlers { handler(buffer) }
+    }
+
+    private static let runCompleted: perry_m2v_handler = { context in
+        guard let context else { return }
+        let buffer = Unmanaged<MTLCommandBuffer>.fromOpaque(context).takeRetainedValue()
+        let handlers = buffer.lock.withLock {
+            defer { buffer.completedHandlers = [] }
+            buffer.completed = true
+            return buffer.completedHandlers
+        }
+        for handler in handlers { handler(buffer) }
+    }
+
+    /// The command buffer writes the texture, which is kept.
+    func draws(_ texture: MTLTexture) {
+        keep(texture)
+        texture.drawnBy = self
+    }
+
+    /// Runs `body` once the committed work is done; false, without running
+    /// it, when it is already or isn't committed.
+    func whenCompleted(_ body: @escaping () -> Void) -> Bool {
+        lock.withLock {
+            guard committed, !completed else { return false }
+            completedHandlers.append { _ in body() }
+            return true
         }
     }
 
@@ -395,30 +436,13 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
         }
     }
 
-    private func keepResourcesUntilCompleted() {
-        let buffer = self
-        onCompletion { buffer.releaseResources() }
-    }
-
     private func releaseResources() {
         lock.withLock { resources.removeAll() }
     }
 
     /// A Swift closure run when the command buffer completes.
     private func onCompletion(_ body: @escaping () -> Void) {
-        let context = Unmanaged.passRetained(Completion(body)).toOpaque()
-        let (added, _) = M2V.call { M2V.api.command_buffer_add_completed_handler(handle, Completion.invoke, context, $0) }
-        if !added { Unmanaged<Completion>.fromOpaque(context).release() }
-    }
-
-    final class Completion {
-        let body: () -> Void
-        init(_ body: @escaping () -> Void) { self.body = body }
-
-        static let invoke: perry_m2v_handler = { context in
-            guard let context else { return }
-            Unmanaged<Completion>.fromOpaque(context).takeRetainedValue().body()
-        }
+        lock.withLock { completedHandlers.append { _ in body() } }
     }
 
     /// The drawable is shown once the work that drew it completes: -present,
@@ -426,10 +450,12 @@ open class MTLCommandBuffer: NSObject, MTLCommandBufferProtocol {
     @ObjCMethod("presentDrawable:") func presentDrawable(_ drawable: NSObject?) {
         Trace.log("presentDrawable", drawable == nil ? "nil" : "")
         guard let drawable else { return }
-        onCompletion {
-            typealias Send = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Void
-            unsafeBitCast(ObjCRuntime.msgSend, to: Send.self)(drawable.objcObject, ObjCRuntime.selector("present"))
-        }
+        onCompletion { Self.present(drawable) }
+    }
+
+    static func present(_ drawable: NSObject) {
+        typealias Send = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Void
+        unsafeBitCast(ObjCRuntime.msgSend, to: Send.self)(drawable.objcObject, ObjCRuntime.selector("present"))
     }
 
     @ObjCMethod("presentDrawable:atTime:") func presentDrawable(_ drawable: NSObject?, atTime time: Double) {
@@ -514,7 +540,7 @@ open class MTLComputeCommandEncoder: NSObject, MTLComputeCommandEncoderProtocol 
     @ObjCMethod("setTexture:atIndex:") func setTexture(_ texture: MTLTexture?, index: UInt) {
         bound[index] = texture
         Trace.log("computeSetTexture", "\(texture.map { "\($0.objcObject) \($0.descriptor.width)×\($0.descriptor.height) mips \($0.descriptor.mipmap_level_count) parent \($0.parent.map { "\($0.objcObject)" } ?? "none")" } ?? "nil") at \(index)")
-        if let texture { commandBuffer?.keep(texture) }
+        if let texture { commandBuffer?.draws(texture) }
         encode("setTexture:atIndex:") { M2V.api.compute_encoder_set_texture($0, texture?.handle, UInt32(index), $1) }
     }
 
