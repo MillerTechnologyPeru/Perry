@@ -424,6 +424,14 @@ public func ColorSyncProfileCreateWithURL(_ url: Ref?, _ error: UnsafeMutablePoi
     return withExtendedLifetime(data) { ColorSyncProfileCreate(data.objcObject, error) }
 }
 
+/// What a ColorSync iteration calls for each profile. Here, not with the
+/// displays in Displays.swift, which armv7 leaves out.
+public typealias ColorSyncDeviceProfileIterator = @convention(c) (Ref, Ref?) -> Bool
+
+extension NSURL {
+    @ObjCClassMethod("fileURLWithPath:") static func profileURL(path: String) -> NSURL?
+}
+
 /// File-backed profiles in the system ICC directories and the user's ColorSync folder.
 @c(_ColorSyncIterateInstalledProfiles)
 public func ColorSyncIterateInstalledProfiles(_ callback: ColorSyncDeviceProfileIterator?, _ seed: UnsafeMutablePointer<UInt32>?,
