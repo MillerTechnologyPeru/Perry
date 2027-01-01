@@ -10,4 +10,5 @@ xcrun swiftc -module-cache-path "$out/module-cache" -target arm64-apple-macosx13
 # Runtime prerequisites exercised independently of the SwiftUI graph.
 xcrun clang -arch arm64 -mmacosx-version-min=13.0 Tests/Fixtures/ulock.c -o "$out/ulock"
 xcrun clang++ -arch arm64 -mmacosx-version-min=13.0 -std=c++20 Tests/Fixtures/libcxx_compat.cpp -o "$out/libcxx_compat"
+xcrun clang++ -arch arm64 -mmacosx-version-min=13.0 -std=c++20 Tests/Fixtures/libcxx_operators.cpp -o "$out/libcxx_operators"
 printf 'Fixtures built in %s\n' "$out"
