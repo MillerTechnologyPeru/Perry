@@ -384,7 +384,9 @@ open class MTLBlitCommandEncoder: NSObject, MTLBlitCommandEncoderProtocol {
             metalWarning("-[MTLBlitCommandEncoder \(selector)] after endEncoding")
             return
         }
-        for object in objects { if let object { commandBuffer?.keep(object) } }
+        for object in objects {
+            if let texture = object as? MTLTexture { commandBuffer?.draws(texture) } else if let object { commandBuffer?.keep(object) }
+        }
         let (_, message) = M2V.call { body(handle, $0) }
         if let message { metalWarning("-[MTLBlitCommandEncoder \(selector)]: \(message)") }
     }
