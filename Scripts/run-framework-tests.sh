@@ -56,7 +56,8 @@ while IFS= read -r name; do
         status=0
         PERRY_TRACE=load PERRY_CRASH_REPORT=1 timeout -k 10 "$limit" "$loader" "$program" < /dev/null \
             > "$logs/$name.out.txt" 2> "$logs/$name.err.txt" || status=$?
-        if [ "$status" -eq 124 ]; then
+        # 137 is timeout's own where the program had to be killed.
+        if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
             result="timed out after $limit s"
         elif [ "$status" -ne 0 ]; then
             result="failed, status $status"
