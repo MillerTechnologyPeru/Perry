@@ -1067,7 +1067,7 @@ static char *expand_install_name(perry_loader *loader, perry_image *image, const
         // a plug-in opened later names the frameworks the executable
         // loaded (Xcode's, by @rpath) with rpaths it has none of.
         for (perry_image *loaded = loader->images; loaded; loaded = loaded->next)
-            if (loaded->install_name && strcmp(loaded->install_name, name) == 0)
+            if (!loaded->stood_in_for && loaded->install_name && strcmp(loaded->install_name, name) == 0)
                 return strdup(loaded->path);
         // As dyld does, search the rpaths of the loading image, then of each
         // image that led to loading it, out to the main executable: Swift's
@@ -1123,17 +1123,19 @@ static char *expand_install_name(perry_loader *loader, perry_image *image, const
     return NULL;
 }
 
-static perry_image *find_loaded(perry_loader *loader, const char *path) {
+static perry_image *find_loaded_as(perry_loader *loader, const char *path, bool stood_in_for) {
     char real[PATH_MAX];
     if (!realpath(path, real))
         return NULL;
     for (perry_image *img = loader->images; img; img = img->next) {
         char other[PATH_MAX];
-        if (realpath(img->path, other) && strcmp(real, other) == 0)
+        if (img->stood_in_for == stood_in_for && realpath(img->path, other) && strcmp(real, other) == 0)
             return img;
     }
     return NULL;
 }
+
+static perry_image *find_loaded(perry_loader *loader, const char *path) { return find_loaded_as(loader, path, false); }
 
 // Since iOS 17, a framework's Swift API (Foundation's Data, String.Encoding,
 // UIKit's extensions) is in the framework itself, and Swift code built for
@@ -1803,6 +1805,8 @@ static void *find_symbol(const char *install_name, const char *name) {
             install_name = loaded->path;
     }
     for (perry_image *image = loader->images; image; image = image->next) {
+        if (image->stood_in_for)
+            continue;
         // By install name, or by path: the main program's, and a library's
         // that was opened by its path while the program ran.
         if (install_name && !(image->install_name && strcmp(image->install_name, install_name) == 0) &&
@@ -1848,7 +1852,7 @@ static void *find_symbol_after(const void *caller, const char *name) {
     }
     for (perry_image *image = from ? from->next : loader->images; image; image = image->next) {
         perry_symbol sym = {0};
-        if (perry_exports_lookup(loader, image, name, &sym, 0) && sym.found)
+        if (!image->stood_in_for && perry_exports_lookup(loader, image, name, &sym, 0) && sym.found)
             return sym.address;
     }
     for (uint32_t i = 0; i < loader->provider_count; i++) {
@@ -1922,6 +1926,7 @@ static int provider_layer(const perry_provider *provider) {
 // _NSGetArgv in libSystem and the main bundle in Foundation. Providers
 // start a layer at a time, in load order within a layer.
 static bool load_library(const char *path);
+static void *lookup_shipped_symbol(const char *path, const char *name);
 
 // Called again when a library opened while the program runs brings in
 // providers that weren't loaded: only those are started.
@@ -1944,6 +1949,7 @@ static void start_providers(perry_loader *loader, perry_image *image) {
             .main_platform = image->platform,
             .main_minos = image->minos,
             .main_sdk = image->sdk,
+            .lookup_shipped_symbol = lookup_shipped_symbol,
         };
     }
     // A provider that loads another as it starts (QuartzCore loads
@@ -2135,20 +2141,68 @@ static void run_start(void *start, int argc, char **argv, char **envp, char **ap
 }
 #endif
 
-// A library the program opens while it runs. Its initializers may open
-// others, on the same thread; other threads wait.
+// Libraries load one at a time. Their initializers may load others, on the
+// same thread; other threads wait.
+static pthread_mutex_t loading_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+
+/// Maps the Mach-O library at `path` and what it links that isn't loaded
+/// yet, binds them and runs their initializers. NULL if it isn't one.
+static perry_image *load_while_running(perry_loader *loader, const char *path, bool stood_in_for) {
+    macho_file file;
+    if (!macho_loadable(path) || !open_macho(path, &file))
+        return NULL;
+    close_macho(&file);
+    perry_image *last = loader->images;
+    while (last && last->next)
+        last = last->next;
+    perry_image *image = load_image(loader, path);
+    if (image)
+        image->stood_in_for = stood_in_for;
+    // Bind what was mapped once all of it is, so symbols resolve across
+    // the new images, as at startup.
+    for (perry_image *img = last ? last->next : loader->images; img; img = img->next) {
+        perry_apply_fixups(loader, img);
+        perry_register_unwind_info(img);
+        perry_setup_thread_locals(img);
+        protect_image(img);
+    }
+    start_providers(loader, loader->main_image);
+    perry_make_witness_tables(loader);
+    notify_images_mapped(loader);
+    static char *no_apple[] = { NULL };
+    for (perry_image *img = last ? last->next : loader->images; img; img = img->next)
+        run_image_initializers(loader, img, program_argc, program_argv, program_envp, no_apple);
+    return image;
+}
+
+static void *lookup_shipped_symbol(const char *path, const char *name) {
+    perry_loader *loader = startup_loader;
+    if (!loader || !path || !name)
+        return NULL;
+    pthread_mutex_lock(&loading_lock);
+    perry_image *image = find_loaded_as(loader, path, true);
+    if (!image && file_exists(path)) {
+        perry_trace(PERRY_TRACE_LOAD, "%s for its provider", path);
+        image = load_while_running(loader, path, true);
+    }
+    perry_symbol sym = {0};
+    bool found = image && perry_exports_lookup(loader, image, name, &sym, 0) && sym.found;
+    pthread_mutex_unlock(&loading_lock);
+    return found ? sym.address : NULL;
+}
+
+// A library the program opens while it runs.
 static bool load_library(const char *path) {
-    static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
     perry_loader *loader = startup_loader;
     if (!loader || !path)
         return false;
-    pthread_mutex_lock(&lock);
+    pthread_mutex_lock(&loading_lock);
     // dlopen can use a run-path install name just like a linked dependency.
     if (strncmp(path, "@rpath/", 7) == 0) {
         char *resolved = loader->main_image ? expand_install_name(loader, loader->main_image, path) : NULL;
         bool loaded = resolved && resolved[0] == '/' && load_library(resolved);
         free(resolved);
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(&loading_lock);
         return loaded;
     }
     // Native mode: Apple's library from the root, as for one linked.
@@ -2165,7 +2219,7 @@ static bool load_library(const char *path) {
                                      !loader->swift_runtime_split, swift_path, sizeof(swift_path))) {
         path = swift_path;
     } else if (loader->swift_runtime_split && swiftui) {
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(&loading_lock);
         return false;
     } else if (!file_exists(path) && !perry_find_provider(loader, path) && (native = darwin_root_fallback(loader, path))) {
         // Not native, but the file is only in the root.
@@ -2187,39 +2241,14 @@ static bool load_library(const char *path) {
     bool own = strncmp(path, "/usr/", 5) != 0 && ships_its_own(path) && macho_loadable(path);
     if (!image && !native && library_name && !own && perry_find_provider(loader, path)) {
         perry_trace(PERRY_TRACE_LOAD, "%s -> provider %s", path, perry_find_provider(loader, path)->path);
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(&loading_lock);
         return true;
     }
-    if (!image) {
-        macho_file file;
-        if (!macho_loadable(path) || !open_macho(path, &file)) {
-            pthread_mutex_unlock(&lock);
-            free(native);
-            return false;
-        }
-        close_macho(&file);
-        perry_image *last = loader->images;
-        while (last && last->next)
-            last = last->next;
-        image = load_image(loader, path);
-        // Bind what was mapped once all of it is, so symbols resolve across
-        // the new images, as at startup.
-        for (perry_image *img = last ? last->next : loader->images; img; img = img->next) {
-            perry_apply_fixups(loader, img);
-            perry_register_unwind_info(img);
-            perry_setup_thread_locals(img);
-            protect_image(img);
-        }
-        start_providers(loader, loader->main_image);
-        perry_make_witness_tables(loader);
-        notify_images_mapped(loader);
-        static char *no_apple[] = { NULL };
-        for (perry_image *img = last ? last->next : loader->images; img; img = img->next)
-            run_image_initializers(loader, img, program_argc, program_argv, program_envp, no_apple);
-    }
-    pthread_mutex_unlock(&lock);
+    if (!image)
+        image = load_while_running(loader, path, false);
+    pthread_mutex_unlock(&loading_lock);
     free(native);
-    return true;
+    return image != NULL;
 }
 
 void perry_run_main(perry_loader *loader, perry_image *image, int argc, char **argv, char **envp, char **apple) {
