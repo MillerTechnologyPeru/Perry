@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #define PERRY_STARTUP_INFO_VERSION 4
 
@@ -62,6 +63,31 @@ typedef struct perry_image_info {
     intptr_t slide;                 // added to the image's unslid vmaddrs
     const char *path;
 } perry_image_info;
+
+// The name a program hears for an image: the path of its file, but for a
+// framework loaded from the Swift runtime's NativeFrameworks in place of the
+// system's (Sources/PerryLoaderCore/native_frameworks.h), whose name is the
+// one it gives itself (LC_ID_DYLIB), the system's path:
+// /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit, as on a
+// Mac, not the file standing for it. dyld's image list, dladdr and the
+// Objective-C runtime all name an image so, and a program that compares what
+// they say finds one name. It is `image->path` itself or a string in the
+// image's load commands, which lasts as long as the image is mapped.
+static inline const char *perry_image_name(const perry_image_info *image) {
+    if (!image->path || !image->header || !strstr(image->path, "/NativeFrameworks/"))
+        return image->path;
+    const uint32_t *mach = (const uint32_t *)image->header;
+    const uint8_t *command = (const uint8_t *)image->header + (mach[0] == 0xfeedfacf ? 32 : 28);
+    for (uint32_t i = 0; i < mach[4]; i++) {
+        const uint32_t *words = (const uint32_t *)command;
+        if (words[0] == 0xd /* LC_ID_DYLIB */) {
+            const char *name = (const char *)command + words[2];
+            return strncmp(name, "/System/Library/", 16) == 0 ? name : image->path;
+        }
+        command += words[1];
+    }
+    return image->path;
+}
 
 // Providers may export this function. The loader calls it for each Mach-O
 // image after its dependencies are initialized and just before its own

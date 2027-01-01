@@ -21,7 +21,10 @@
 
 typedef void (*image_callback)(const void *header, intptr_t slide);
 
-static struct { const void *header; intptr_t slide; char *path; } *images;
+// `path` is an image's file, which the loader knows it by; `name` is what a
+// program is told it is called (perry_image_name): the same string, or the
+// system's path for a framework loaded from NativeFrameworks.
+static struct { const void *header; intptr_t slide; char *path; const char *name; } *images;
 static uint32_t image_count;
 static image_callback *added, *removed;
 static uint32_t added_count, removed_count;
@@ -82,6 +85,11 @@ void perry_provider_image_map(const perry_image_info *image) {
     images[index].header = image->header;
     images[index].slide = image->slide;
     images[index].path = strdup(image->path ? image->path : "");
+    // The loader's string for the path may not last: the copy does.
+    const char *name = perry_image_name(image);
+    if (name == image->path)
+        name = images[index].path;
+    images[index].name = name;
     image_count++;
     uint32_t count = added_count;
     image_callback *callbacks = malloc(sizeof(*callbacks) * (count ? count : 1));
@@ -92,7 +100,7 @@ void perry_provider_image_map(const perry_image_info *image) {
     free(callbacks);
     // The loader maps, rebases and binds an image whole before it tells of
     // it: every state up to bound is passed at once.
-    state_image_info info = { image->header, image->path, 0 };
+    state_image_info info = { image->header, name, 0 };
     for (int state = state_mapped; state <= state_bound; state += 10)
         notify_state(state, 1, &info);
 }
@@ -101,7 +109,7 @@ void perry_provider_image_map(const perry_image_info *image) {
 // having run: dyld's dependents-initialized state.
 __attribute__((visibility("default")))
 void perry_provider_image_init(const perry_image_info *image) {
-    state_image_info info = { image->header, image->path, 0 };
+    state_image_info info = { image->header, perry_image_name(image), 0 };
     notify_state(state_dependents_initialized, 1, &info);
 }
 
@@ -124,7 +132,7 @@ void darwin_dyld_register_image_state_change_handler(int state, bool batch, stat
     uint32_t count = state <= state_bound ? image_count : 0;
     state_image_info *info = malloc(sizeof(*info) * (count ? count : 1));
     for (uint32_t i = 0; i < count; i++)
-        info[i] = (state_image_info){ images[i].header, images[i].path, 0 };
+        info[i] = (state_image_info){ images[i].header, images[i].name, 0 };
     pthread_mutex_unlock(&lock);
     if (count) {
         if (batch)
@@ -162,9 +170,20 @@ intptr_t darwin_dyld_get_image_vmaddr_slide(uint32_t index) {
     return slide;
 }
 
-// Paths are never freed, so the one returned stays valid.
+// Names are never freed, so the one returned stays valid.
 const char *darwin_dyld_get_image_name(uint32_t index) DARWIN_SYMBOL(_dyld_get_image_name);
 const char *darwin_dyld_get_image_name(uint32_t index) {
+    pthread_mutex_lock(&lock);
+    const char *name = index < image_count ? images[index].name : NULL;
+    pthread_mutex_unlock(&lock);
+    return name;
+}
+
+// The file an image was loaded from, which isn't its name for a framework
+// from NativeFrameworks: for Foundation, whose bundles are the directories
+// the loaded images are in. NULL past the last image.
+__attribute__((visibility("default")))
+const char *perry_system_image_file(uint32_t index) {
     pthread_mutex_lock(&lock);
     const char *path = index < image_count ? images[index].path : NULL;
     pthread_mutex_unlock(&lock);
@@ -413,9 +432,9 @@ const char *darwin_dyld_image_path_containing_address(const void *address) DARWI
 const char *darwin_dyld_image_path_containing_address(const void *address) {
     pthread_mutex_lock(&lock);
     int index = image_containing(address);
-    const char *path = index < 0 ? NULL : images[index].path;
+    const char *name = index < 0 ? NULL : images[index].name;
     pthread_mutex_unlock(&lock);
-    return path;
+    return name;
 }
 
 const void *darwin_dyld_image_header_containing_address(const void *address) DARWIN_SYMBOL(dyld_image_header_containing_address);
@@ -490,37 +509,15 @@ static void nearest_symbol(const void *header, intptr_t slide, const void *addre
     *symbol = (void *)best;
 }
 
-// Dl_info has the same layout on both. A Mach-O image is named by its path,
-// with the nearest symbol from its symbol table; anything else is glibc's to
-// describe.
-// The name a framework of the system gives itself (LC_ID_DYLIB), for one
-// loaded as a Mach-O from the Swift runtime's NativeFrameworks in place of
-// the system's: a program asking where AppKit's code is hears the system's
-// path, /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit, as
-// on a Mac, not the file standing for it. NULL for any other image.
-static const char *system_install_name(const char *path, const void *header) {
-    if (!path || !strstr(path, "/NativeFrameworks/"))
-        return NULL;
-    const uint32_t *mach = header;
-    const uint8_t *command = (const uint8_t *)header + (mach[0] == 0xfeedfacf ? 32 : 28);
-    for (uint32_t i = 0; i < mach[4]; i++) {
-        const uint32_t *words = (const uint32_t *)command;
-        if (words[0] == 0xd /* LC_ID_DYLIB */) {
-            const char *name = (const char *)command + words[2];
-            return strncmp(name, "/System/Library/", 16) == 0 ? name : NULL;
-        }
-        command += words[1];
-    }
-    return NULL;
-}
-
+// Dl_info has the same layout on both. A Mach-O image is named as dyld's
+// list names it, with the nearest symbol from its symbol table; anything
+// else is glibc's to describe.
 int darwin_dladdr(const void *address, Dl_info *info) DARWIN_SYMBOL(dladdr);
 int darwin_dladdr(const void *address, Dl_info *info) {
     pthread_mutex_lock(&lock);
     int index = image_containing(address);
     if (index >= 0) {
-        const char *system = system_install_name(images[index].path, images[index].header);
-        info->dli_fname = system ? system : images[index].path;
+        info->dli_fname = images[index].name;
         info->dli_fbase = (void *)images[index].header;
         info->dli_sname = NULL;
         info->dli_saddr = NULL;
@@ -721,12 +718,13 @@ const char *darwin_macho_arch_name_for_mach_header(const void *header) {
 }
 
 // The legacy module API, for clients that open a Mach-O library by path and
-// use its header as the handle for subsequent symbol lookup.
+// use its header as the handle for subsequent symbol lookup. The path is the
+// image's file or the name it goes by.
 static const void *image_at_path(const char *path) {
     const void *header = NULL;
     pthread_mutex_lock(&lock);
     for (uint32_t i = 0; i < image_count; i++) {
-        if (strcmp(path, images[i].path) == 0) {
+        if (strcmp(path, images[i].path) == 0 || strcmp(path, images[i].name) == 0) {
             header = images[i].header;
             break;
         }
