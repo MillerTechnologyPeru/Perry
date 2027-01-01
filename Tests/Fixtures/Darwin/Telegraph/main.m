@@ -1,8 +1,9 @@
 // NSURLSession against an HTTP server this program runs on 127.0.0.1 with
 // BSD sockets: data, upload and download tasks, completion handlers and
 // delegates, redirects, errors, timeouts, cancellation, cookies, requests,
-// responses and configurations. Then NSURLConnection: synchronous and
-// asynchronous requests, and delegates on the run loop or a queue.
+// responses and configurations, and file URLs, which a session reads itself.
+// Then NSURLConnection: synchronous and asynchronous requests, and delegates
+// on the run loop or a queue.
 
 #import <Foundation/Foundation.h>
 #include <arpa/inet.h>
@@ -196,6 +197,59 @@ willPerformHTTPRedirection:(NSHTTPURLResponse *)response newRequest:(NSURLReques
 }
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     self.completion = [NSString stringWithFormat:@"%@ after %lu bytes", describe(error), (unsigned long)task.countOfBytesReceived];
+    dispatch_semaphore_signal(self.done);
+}
+- (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(NSError *)error {
+    dispatch_semaphore_signal(self.invalidated);
+}
+@end
+
+// A session delegate that records what it is told of a file URL's tasks.
+@interface Recorder : NSObject <NSURLSessionDataDelegate, NSURLSessionDownloadDelegate>
+@property (readonly) NSMutableArray<NSString *> *events;
+@property (readonly) NSMutableData *body;
+@property NSURLSessionTask *expected;
+@property dispatch_semaphore_t done;
+@property dispatch_semaphore_t invalidated;
+@end
+
+static NSString *summary(NSURLResponse *response) {
+    return [NSString stringWithFormat:@"%@ %@ %lld, http %d", NSStringFromClass(response.class), response.MIMEType,
+            response.expectedContentLength, [response isKindOfClass:NSHTTPURLResponse.class]];
+}
+
+@implementation Recorder
+- (instancetype)init {
+    if ((self = [super init])) {
+        _events = [NSMutableArray array];
+        _body = [NSMutableData data];
+        _done = dispatch_semaphore_create(0);
+        _invalidated = dispatch_semaphore_create(0);
+    }
+    return self;
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task
+didReceiveResponse:(NSURLResponse *)response completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    [self.events addObject:[NSString stringWithFormat:@"response %@", summary(response)]];
+    completionHandler(NSURLSessionResponseAllow);
+}
+- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)task didReceiveData:(NSData *)data {
+    if (self.body.length == 0) [self.events addObject:@"data"];
+    [self.body appendData:data];
+}
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task didWriteData:(int64_t)written
+ totalBytesWritten:(int64_t)total totalBytesExpectedToWrite:(int64_t)expected {
+    if (total == expected) [self.events addObject:[NSString stringWithFormat:@"wrote %lld of %lld", total, expected]];
+}
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
+didFinishDownloadingToURL:(NSURL *)location {
+    [self.events addObject:[NSString stringWithFormat:@"finished file %d '%@', response %@", location.isFileURL,
+                            string([NSData dataWithContentsOfURL:location]), summary(task.response)]];
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    [self.events addObject:[NSString stringWithFormat:@"completed %@, %lld of %lld bytes, state %ld, task %d %@",
+                            describe(error), task.countOfBytesReceived, task.countOfBytesExpectedToReceive,
+                            (long)task.state, task == self.expected, task.taskDescription]];
     dispatch_semaphore_signal(self.done);
 }
 - (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(NSError *)error {
@@ -523,6 +577,103 @@ static void objects(void) {
          (long)NSURLErrorCancelled, (long)NSURLErrorCannotConnectToHost]);
 }
 
+// File URLs: the session reads the file. A data task gives its bytes, a
+// download task a temporary copy, under a plain NSURLResponse.
+static void files(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:@"perry-telegraph"];
+    [NSFileManager.defaultManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSURL *file = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"note.txt"]];
+    [text(@"file contents") writeToURL:file atomically:YES];
+    NSURL *missing = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"missing.txt"]];
+
+    Recorder *recorder = [Recorder new];
+    NSOperationQueue *queue = [NSOperationQueue new];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration
+                                                          delegate:recorder delegateQueue:queue];
+    // Resumed from the delegate queue, as a library that keeps its own state there does.
+    NSURLSessionTask *task = [session downloadTaskWithURL:file];
+    task.taskDescription = @"one";
+    recorder.expected = task;
+    say([NSString stringWithFormat:@"file task: state %ld, file %d", (long)task.state, task.originalRequest.URL.isFileURL]);
+    [session.delegateQueue addOperationWithBlock:^{ [task resume]; }];
+    dispatch_semaphore_wait(recorder.done, DISPATCH_TIME_FOREVER);
+    say([NSString stringWithFormat:@"file download delegate: %@", [recorder.events componentsJoinedByString:@"; "]]);
+
+    [recorder.events removeAllObjects];
+    task = [session dataTaskWithURL:file];
+    task.taskDescription = @"two";
+    recorder.expected = task;
+    [task resume];
+    dispatch_semaphore_wait(recorder.done, DISPATCH_TIME_FOREVER);
+    say([NSString stringWithFormat:@"file data delegate: %@; '%@'", [recorder.events componentsJoinedByString:@"; "],
+         string(recorder.body)]);
+
+    [recorder.events removeAllObjects];
+    task = [session downloadTaskWithURL:missing];
+    task.taskDescription = @"three";
+    recorder.expected = task;
+    [task resume];
+    dispatch_semaphore_wait(recorder.done, DISPATCH_TIME_FOREVER);
+    say([NSString stringWithFormat:@"file missing delegate: %@, response %d", [recorder.events componentsJoinedByString:@"; "],
+         task.response != nil]);
+
+    [recorder.events removeAllObjects];
+    task = [session dataTaskWithURL:file];
+    task.taskDescription = @"four";
+    recorder.expected = task;
+    [task cancel];
+    dispatch_semaphore_wait(recorder.done, DISPATCH_TIME_FOREVER);
+    say([NSString stringWithFormat:@"file cancelled delegate: %@", [recorder.events componentsJoinedByString:@"; "]]);
+
+    [session finishTasksAndInvalidate];
+    long invalidated = dispatch_semaphore_wait(recorder.invalidated, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    say([NSString stringWithFormat:@"file invalidated: %d", invalidated == 0]);
+
+    NSURLSession *shared = NSURLSession.sharedSession;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [[shared downloadTaskWithURL:file completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        say([NSString stringWithFormat:@"file download: file %d '%@', response %@, error %@", location.isFileURL,
+             string([NSData dataWithContentsOfURL:location]), summary(response), describe(error)]);
+        dispatch_semaphore_signal(done);
+    }] resume];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+
+    fetch(shared, [NSURLRequest requestWithURL:file], ^(NSData *data, NSURLResponse *response, NSError *error) {
+        say([NSString stringWithFormat:@"file data: '%@', response %@, error %@", string(data), summary(response),
+             describe(error)]);
+    });
+    fetch(shared, [NSURLRequest requestWithURL:missing], ^(NSData *data, NSURLResponse *response, NSError *error) {
+        say([NSString stringWithFormat:@"file missing: '%@', response %d, error %@", string(data), response != nil,
+             describe(error)]);
+    });
+    fetch(shared, [NSURLRequest requestWithURL:[NSURL fileURLWithPath:directory isDirectory:YES]],
+          ^(NSData *data, NSURLResponse *response, NSError *error) {
+        say([NSString stringWithFormat:@"file directory: '%@', response %d, error %@", string(data), response != nil,
+             describe(error)]);
+    });
+    // A task suspended before it is resumed waits for a resume for each.
+    NSURLSessionTask *held = [shared dataTaskWithURL:file completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        dispatch_semaphore_signal(done);
+    }];
+    [held suspend];
+    NSURLSessionTaskState suspended = held.state;
+    [held resume];
+    long early = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2));
+    NSURLSessionTaskState resumed = held.state;
+    [held resume];
+    long late = early == 0 ? 1 : dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    say([NSString stringWithFormat:@"file suspended: state %ld, one resume: completed %d, state %ld, two: completed %d",
+         (long)suspended, early == 0, (long)resumed, late == 0]);
+
+    [[shared downloadTaskWithURL:missing completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        say([NSString stringWithFormat:@"file download missing: location %d, response %d, error %@", location != nil,
+             response != nil, describe(error)]);
+        dispatch_semaphore_signal(done);
+    }] resume];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+}
+
 /// A stream socket not connected to anything: waits on it time out, as a
 /// program's HTTP thread counts on when it has nothing to do.
 static void unconnected(void) {
@@ -548,6 +699,7 @@ int main(int argc, char *argv[]) {
         errors();
         delegates();
         transfers();
+        files();
         cookies();
         objects();
         connections();
