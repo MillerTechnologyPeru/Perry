@@ -1055,6 +1055,7 @@ open class NSTableView: NSControl {
         let value = objectValue(column: columns[index], row: row)
         typealias SetValue = @convention(c) (UnsafeMutableRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer?) -> Void
         unsafeBitCast(ObjCRuntime.msgSend, to: SetValue.self)(cell.objcObject, ObjCRuntime.selector("setObjectValue:"), value?.objcObject)
+        if let object = boundObjectValue(row: row) { _PerryBinding.apply(to: cell, column: columns[index], row: object) }
         cell.backgroundStyle = selection.contains(row) && drawsEmphasized ? 1 : 0
         willDisplay(cell: cell, column: columns[index], row: row)
         return cell
