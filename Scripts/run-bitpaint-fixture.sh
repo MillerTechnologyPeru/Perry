@@ -25,6 +25,8 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
+# A command that fails without a message of its own still says where.
+trap 'echo "run-bitpaint-fixture.sh: line $LINENO failed" >&2' ERR
 Xvfb -displayfd 3 -screen 0 1024x768x24 -nolisten tcp -ac 3>"$work/display" >"$work/xvfb.log" 2>&1 &
 server=$!
 for attempt in {1..100}; do
@@ -150,5 +152,5 @@ fi
 status=0
 wait "$application" || status=$?
 application=
-test "$status" -lt 128
+[ "$status" -lt 128 ] || { echo "BitPaint ended with status $status" >&2; exit 1; }
 printf '%s\n' 'BitPaint i386 Carbon regression passed'
