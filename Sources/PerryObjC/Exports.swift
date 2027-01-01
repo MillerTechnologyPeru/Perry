@@ -1019,10 +1019,11 @@ public func objc_copyImageNames(_ count: UnsafeMutablePointer<UInt32>?) -> Unsaf
     copyNames(Runtime.imageNames(), count)
 }
 
-/// The path of the image that defines a class.
+/// The path of the image that defines a class. An image lists a Swift class
+/// by its mangled name, not the one class_getName gives.
 @c(_class_getImageName)
 public func class_getImageName(_ cls: Class?) -> UnsafePointer<CChar>? {
-    class_getName(cls).flatMap(Runtime.imageName(forClassNamed:))
+    cls.flatMap { Runtime.info($0) }.flatMap { Runtime.imageName(forClassNamed: $0.name) }
 }
 
 /// The names of the classes an image, named by path, defines.
