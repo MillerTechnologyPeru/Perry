@@ -216,6 +216,32 @@ public final class NSTimeZone: NSObject {
     @ObjCMethod("hash") func hash() -> UInt { Strings.hash(zone.identifier) }
     @ObjCMethod("copyWithZone:") func copy(zone: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer { ObjC.retain(objcObject)! }
 
+    // MARK: Coding
+
+    @ObjCClassMethod("supportsSecureCoding") static func supportsSecureCoding() -> Bool { true }
+
+    /// The name and the zone's rules, "NS.name" and "NS.data": the keys of
+    /// Darwin's archives (read from one NSKeyedArchiver made on macOS
+    /// 27.0.1, printed as a property list).
+    @ObjCMethod("encodeWithCoder:")
+    func encode(coder: ObjCObject) {
+        typealias EncodeObject = @convention(c) (id, SEL, id?, id?) -> Void
+        let object = unsafeBitCast(ObjC.msgSend, to: EncodeObject.self)
+        object(coder.id, ObjC.selector("encodeObject:forKey:"), Strings.autoreleased(zone.identifier), Strings.autoreleased("NS.name"))
+        object(coder.id, ObjC.selector("encodeObject:forKey:"), data()?.id, Strings.autoreleased("NS.data"))
+    }
+
+    /// From a keyed archive: the zone of the archived name, by this
+    /// system's rules, as Darwin decodes an archive that has no data.
+    @ObjCMethod("initWithCoder:")
+    func initialize(coder: ObjCObject) -> UnsafeMutableRawPointer? {
+        typealias DecodeObject = @convention(c) (id, SEL, id?, id?) -> id?
+        let name = unsafeBitCast(ObjC.msgSend, to: DecodeObject.self)(coder.id, ObjC.selector("decodeObjectOfClass:forKey:"),
+                                                                       UnsafeMutableRawPointer(Strings.stringClass),
+                                                                       Strings.autoreleased("NS.name"))
+        return TimeZones.initialize(objcObject, Strings.value(of: name).flatMap { TimeZone(identifier: $0) })
+    }
+
     /// "America/New_York (EST) offset -18000", with " (Daylight)" in summer.
     @ObjCMethod("description")
     func description() -> String {
