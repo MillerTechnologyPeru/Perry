@@ -64,6 +64,8 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
     var descriptor = perry_m2v_texture_descriptor()
     var label: String?
     var framebufferOnly = false
+    /// The command buffer that last wrote it, or may have.
+    weak var drawnBy: MTLCommandBuffer?
     /// The IOSurface (retained) the texture was made over, and its plane.
     var surface: UnsafeMutableRawPointer?
     var surfacePlane = 0
