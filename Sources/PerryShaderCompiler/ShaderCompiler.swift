@@ -138,7 +138,7 @@ public enum ShaderCompiler {
         let target = ["-target", "spir64-unknown-unknown", "-w"]
         try run(target + ["-E", "-P", "-x", "c++", "-std=c++14", "-undef", "-nostdinc", "-I", directory, "-include", prefix, program, "-o", expanded])
         let preprocessed = MetalHeader.structures + (try text(expanded))
-        let rewriter = try own { try SourceRewriter(preprocessed) }
+        let rewriter = try own { try SourceRewriter(preprocessed, constants: options.constants) }
         guard !rewriter.entries.isEmpty else { throw .source("the source has no vertex, fragment or kernel function") }
 
         let assembly = path("program.ll")
