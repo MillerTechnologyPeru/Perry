@@ -566,6 +566,8 @@ public final class Task: @unchecked Sendable {
 
     /// The tags its requests carry, kept while it runs.
     var tags: [RequestTag] = []
+    /// A file URL's load, which runs in place of the corelibs task.
+    let fileLoad: FileLoad?
 
     private let lock = NSLock()
     private var completed = false
@@ -586,10 +588,11 @@ public final class Task: @unchecked Sendable {
         lock.unlock()
     }
 
-    init(_ value: URLSessionTask, kind: Kind) {
+    init(_ value: URLSessionTask, kind: Kind, fileLoad: FileLoad? = nil) {
         first = value
         running = value
         self.kind = kind
+        self.fileLoad = fileLoad
     }
 
     public var identifier: Int { first.taskIdentifier }
@@ -597,12 +600,16 @@ public final class Task: @unchecked Sendable {
     public var state: Int {
         lock.lock()
         defer { lock.unlock() }
-        return completed ? URLSessionTask.State.completed.rawValue : running.state.rawValue
+        if completed { return URLSessionTask.State.completed.rawValue }
+        return fileLoad?.state ?? running.state.rawValue
     }
     public var originalRequest: Request? { first.originalRequest.map { Request(fromCorelibs: $0) } }
     public var currentRequest: Request? { value.currentRequest.map { Request(fromCorelibs: $0) } }
     /// None when a challenge was cancelled: the 401 never reached the program.
-    public var response: Response? { cancelledChallenge ? nil : value.response.map(Response.init) }
+    public var response: Response? {
+        if let fileLoad { return fileLoad.response.map(Response.init) }
+        return cancelledChallenge ? nil : value.response.map(Response.init)
+    }
     var cancelledChallenge = false
     public var bytesReceived: Int64 {
         lock.lock()
@@ -610,9 +617,12 @@ public final class Task: @unchecked Sendable {
         return max(running.countOfBytesReceived, delivered)
     }
     public var bytesSent: Int64 { value.countOfBytesSent }
-    public var bytesExpectedToReceive: Int64 { value.countOfBytesExpectedToReceive }
+    public var bytesExpectedToReceive: Int64 { fileLoad?.expected ?? value.countOfBytesExpectedToReceive }
     public var bytesExpectedToSend: Int64 { value.countOfBytesExpectedToSend }
-    public var error: Failure? { value.error.map { Failure($0, url: value.originalRequest?.url) } }
+    public var error: Failure? {
+        if let fileLoad { return fileLoad.error }
+        return value.error.map { Failure($0, url: value.originalRequest?.url) }
+    }
 
     public var taskDescription: String? {
         get { value.taskDescription }
@@ -624,8 +634,16 @@ public final class Task: @unchecked Sendable {
         set { value.priority = newValue }
     }
 
-    public func resume() { value.resume() }
-    public func suspend() { value.suspend() }
+    public func resume() {
+        if let fileLoad { return fileLoad.resume(self) }
+        value.resume()
+    }
+
+    public func suspend() {
+        if let fileLoad { return fileLoad.suspend() }
+        value.suspend()
+    }
+
     /// Whether the program has cancelled the task. corelibs may still report
     /// the response it was handling then (a redirect's, when the delegate
     /// cancelled the task in its redirect callback and answered with no
@@ -641,14 +659,16 @@ public final class Task: @unchecked Sendable {
         lock.lock()
         cancelRequested = true
         lock.unlock()
+        if let fileLoad { return fileLoad.cancel(self) }
         value.cancel()
     }
 }
 
 // MARK: - Sessions
 
-/// What a session's Objective-C delegate is told; each call comes on the
-/// corelibs session's own serial queue.
+/// What a session's Objective-C delegate is told; a task's calls come one
+/// after another, on the corelibs session's own serial queue or, for a file
+/// URL, on its load's.
 public protocol SessionEvents: AnyObject {
     /// Answers with NSURLSessionResponseDisposition: cancel 0, allow 1.
     func task(_ task: Task, didReceive response: Response, completion: @escaping @Sendable (Int) -> Void)
@@ -669,7 +689,13 @@ final class Forwarder: NSObject, URLSessionDataDelegate, URLSessionDownloadDeleg
     weak var session: Session?
     var events: SessionEvents? { session?.events }
 
-    func task(_ task: URLSessionTask) -> Task? { session?.task(for: task) }
+    /// The task corelibs reports on. A file URL's has none: its load tells
+    /// the delegate everything, and what corelibs says of the task it made
+    /// for it is not the program's to hear.
+    func task(_ task: URLSessionTask) -> Task? {
+        guard let wrapper = session?.task(for: task), wrapper.fileLoad == nil else { return nil }
+        return wrapper
+    }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
@@ -836,8 +862,8 @@ public final class Session: @unchecked Sendable {
         lock.unlock()
     }
 
-    private func track(_ task: URLSessionTask, _ kind: Task.Kind) -> Task {
-        let wrapper = Task(task, kind: kind)
+    private func track(_ task: URLSessionTask, _ kind: Task.Kind, fileLoad: FileLoad? = nil) -> Task {
+        let wrapper = Task(task, kind: kind, fileLoad: fileLoad)
         lock.lock()
         wrapper.tags = pendingTags
         pendingTags = []
@@ -878,9 +904,20 @@ public final class Session: @unchecked Sendable {
         }
     }
 
+    /// The load of a request for a file URL, unless an Objective-C protocol
+    /// takes the request: that comes first, as on Darwin. The request is
+    /// the tagged one, whose tag is still pending.
+    private func fileLoad(_ request: URLRequest, data: DataCompletion? = nil, download: DownloadCompletion? = nil) -> FileLoad? {
+        guard let url = request.url, url.isFileURL, BridgedProtocol.objCClass(request) == nil else { return nil }
+        return FileLoad(url: url, session: self, data: data, download: download)
+    }
+
     public func dataTask(_ request: Request, completion: DataCompletion? = nil) -> Task {
-        guard let completion else { return track(value.dataTask(with: tagged(request)), .data) }
-        return track(value.dataTask(with: tagged(request), completionHandler: Self.dataHandler(completion, request.url)), .data)
+        let load = tagged(request)
+        // The load has the handler: corelibs' task is given none to keep.
+        if let file = fileLoad(load, data: completion) { return track(value.dataTask(with: load), .data, fileLoad: file) }
+        guard let completion else { return track(value.dataTask(with: load), .data) }
+        return track(value.dataTask(with: load, completionHandler: Self.dataHandler(completion, request.url)), .data)
     }
 
     public func uploadTask(_ request: Request, data: Data, completion: DataCompletion? = nil) -> Task {
@@ -896,19 +933,256 @@ public final class Session: @unchecked Sendable {
     }
 
     public func downloadTask(_ request: Request, completion: DownloadCompletion? = nil) -> Task {
-        guard let completion else { return track(value.downloadTask(with: tagged(request)), .download) }
+        let load = tagged(request)
+        if let file = fileLoad(load, download: completion) {
+            return track(value.downloadTask(with: load), .download, fileLoad: file)
+        }
+        guard let completion else { return track(value.downloadTask(with: load), .download) }
         let url = request.url
-        return track(value.downloadTask(with: tagged(request)) { location, response, error in
+        return track(value.downloadTask(with: load) { location, response, error in
             completion(location, response.map(Response.init), error.map { Failure($0, url: url) })
         }, .download)
     }
 
+    /// A file load has ended: its task is forgotten, and a session waiting
+    /// to cancel the rest (see invalidateAndCancel) does once none is left.
+    fileprivate func ended(_ task: Task) {
+        lock.lock()
+        tasks[ObjectIdentifier(task.first)] = nil
+        let invalidate = cancelsAfterFileLoads && !tasks.values.contains(where: { $0.fileLoad != nil })
+        if invalidate { cancelsAfterFileLoads = false }
+        lock.unlock()
+        if invalidate { value.invalidateAndCancel() }
+    }
+
+    /// Whether the session is to be invalidated once its file loads end.
+    private var cancelsAfterFileLoads = false
+
     public func finishTasksAndInvalidate() { value.finishTasksAndInvalidate() }
-    public func invalidateAndCancel() { value.invalidateAndCancel() }
+
+    /// File loads are cancelled here, as corelibs never ran their tasks and
+    /// has nothing of them to stop, and the session is invalidated once
+    /// they have ended: a task's completion comes before the session's.
+    public func invalidateAndCancel() {
+        lock.lock()
+        let loading = tasks.values.filter { $0.fileLoad != nil }
+        cancelsAfterFileLoads = !loading.isEmpty
+        lock.unlock()
+        if loading.isEmpty { return value.invalidateAndCancel() }
+        loading.forEach { $0.cancel() }
+    }
 
     public var sessionDescription: String? {
         get { value.sessionDescription }
         set { value.sessionDescription = newValue }
+    }
+}
+
+// MARK: - File loads
+
+/// A file URL's load. corelibs' session has no loader for the file scheme
+/// and fails its task with NSURLErrorUnsupportedURL, where Darwin's reads
+/// the file: a data task is given its bytes and a download task a copy of
+/// it, under a plain response. The corelibs task is still made, for its
+/// identifier, requests and description, and so that the session counts a
+/// task until the load ends; it runs only then, to fail unheard and be
+/// dropped.
+final class FileLoad: @unchecked Sendable {
+    private let url: URL
+    private weak var session: Session?
+    /// Whether the session's delegate is told, rather than a handler.
+    private let delegated: Bool
+    // The handlers, let go once the load ends: they hold the task.
+    private var data: Session.DataCompletion?
+    private var download: Session.DownloadCompletion?
+    /// The load's events come one after another on a queue of its own.
+    private let queue = DispatchQueue(label: "org.perry.fileload")
+    private let lock = NSLock()
+    /// Whether the task was last resumed, which is what its state tells.
+    private var started = false
+    /// The resumes the load waits for: one, and one more for each suspend.
+    private var suspensions = 1
+    private var reading = false
+    private var cancelled = false
+    private var ended = false
+    private var loaded: URLResponse?
+    private var failure: Failure?
+
+    init(url: URL, session: Session, data: Session.DataCompletion?, download: Session.DownloadCompletion?) {
+        self.url = url
+        self.session = session
+        self.data = data
+        self.download = download
+        delegated = data == nil && download == nil
+    }
+
+    private func locked<Value>(_ body: () -> Value) -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    /// NSURLSessionTaskState until the task completes: running 0 once it
+    /// is resumed, even while suspends wait to be undone, suspended 1
+    /// before that or after a suspend, canceling 2.
+    var state: Int { locked { cancelled ? 2 : started ? 0 : 1 } }
+    var response: URLResponse? { locked { loaded } }
+    var error: Failure? { locked { failure } }
+    /// The file's size, once it is read; 0 before, as for any task.
+    var expected: Int64 { locked { loaded?.expectedContentLength ?? 0 } }
+
+    /// The file is read once every suspend is undone, as Darwin counts
+    /// them: a task suspended before its first resume needs two.
+    func resume(_ task: Task) {
+        let first = locked { () -> Bool in
+            started = true
+            if suspensions > 0 { suspensions -= 1 }
+            if suspensions > 0 || reading { return false }
+            reading = true
+            return true
+        }
+        if first { queue.async { self.read(task) } }
+    }
+
+    /// Holds back a load yet to start. A file is read at once: a load
+    /// under way has nothing to suspend.
+    func suspend() {
+        locked {
+            started = false
+            suspensions += 1
+        }
+    }
+
+    /// A task cancelled before its load ends completes with
+    /// NSURLErrorCancelled, resumed or not, suspended or not, as Darwin's
+    /// does. One whose delegate has yet to answer for the response ends
+    /// without the answer.
+    func cancel(_ task: Task) {
+        locked { cancelled = true }
+        queue.async { self.end(task, failing: .cancelled) }
+    }
+
+    /// The type Darwin gives a file's response: its extension's, for the
+    /// common ones here, and otherwise text/plain, unless the file starts
+    /// with bytes no text has (the binary data bytes of WHATWG's MIME
+    /// Sniffing, in the 1445 bytes it reads), which make it
+    /// application/octet-stream. Darwin knows many more extensions, and
+    /// tells HTML, XML and images without one by their first bytes.
+    private static func mimeType(_ url: URL, start: Data) -> String {
+        let known = [
+            "txt": "text/plain", "html": "text/html", "htm": "text/html", "css": "text/css", "csv": "text/csv",
+            "js": "text/javascript", "json": "application/json", "xml": "application/xml", "pdf": "application/pdf",
+            "zip": "application/zip", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
+            "svg": "image/svg+xml", "mp4": "video/mp4",
+        ]
+        if let type = known[url.pathExtension.lowercased()] { return type }
+        // A byte order mark's text is UTF-16, whose zero bytes are text's.
+        if start.starts(with: [0xFE, 0xFF]) || start.starts(with: [0xFF, 0xFE]) { return "text/plain" }
+        let binary = start.prefix(1445).contains { byte in
+            byte <= 0x08 || byte == 0x0B || (0x0E...0x1A).contains(byte) || (0x1C...0x1F).contains(byte)
+        }
+        return binary ? "application/octet-stream" : "text/plain"
+    }
+
+    /// Reads the file, or finds why it can't be read: a missing file, a
+    /// directory and an unreadable file each have an error of their own.
+    private func read(_ task: Task) {
+        let files = FileManager.default
+        var isDirectory: ObjCBool = false
+        if locked({ cancelled }) { return end(task, failing: .cancelled) }
+        guard files.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory) else {
+            return end(task, failing: .fileDoesNotExist)
+        }
+        if isDirectory.boolValue { return end(task, failing: .fileIsDirectory) }
+        var contents = Data(), location: URL?
+        do {
+            if task.kind == .download {
+                // A copy, as a download's file is the program's to move. Its
+                // bytes stay in the file: only its start is looked at.
+                let copy = files.temporaryDirectory.appendingPathComponent("CFNetworkDownload_\(UUID().uuidString).tmp")
+                try files.copyItem(at: url, to: copy)
+                location = copy
+                contents = try Data(contentsOf: copy, options: .mappedIfSafe)
+            } else {
+                contents = try Data(contentsOf: url)
+            }
+        } catch {
+            if let location { try? files.removeItem(at: location) }
+            return end(task, failing: .noPermissionsToReadFile)
+        }
+        // An empty file's length is unknown (-1) to Darwin's response.
+        let response = URLResponse(url: url, mimeType: Self.mimeType(url, start: contents),
+                                   expectedContentLength: contents.isEmpty ? -1 : contents.count, textEncodingName: nil)
+        locked { loaded = response }
+        let size = Int64(contents.count)
+        if location != nil { contents = Data() }
+        // A data task's delegate is asked about the response, and may turn
+        // it down; a download's is not shown it.
+        guard delegated, location == nil, let events = session?.events else {
+            return end(task, contents, size: size, at: location)
+        }
+        let body = contents
+        events.task(task, didReceive: Response(response)) { disposition in
+            // Back on the load's queue: the answer may come from inside the
+            // delegate's method, which returns before it hears more.
+            self.queue.async {
+                if disposition == 0 { return self.end(task, failing: .cancelled) }
+                self.end(task, body, size: size, at: nil)
+            }
+        }
+    }
+
+    /// Ends the load, once: the handler or the delegate is told, in
+    /// Darwin's order, and the corelibs task is let go.
+    private func end(_ task: Task, _ contents: Data = Data(), size: Int64 = 0, at location: URL? = nil,
+                     failing code: URLError.Code? = nil) {
+        lock.lock()
+        if ended {
+            lock.unlock()
+            return
+        }
+        ended = true
+        // One cancelled while it was read fails as one cancelled before.
+        var code = code
+        if code == nil, cancelled { code = .cancelled }
+        let error = code.map { Failure(URLError($0), url: url) }
+        failure = error
+        let response = loaded.map(Response.init)
+        let (data, download) = (self.data, self.download)
+        self.data = nil
+        self.download = nil
+        lock.unlock()
+
+        if error == nil { task.count(Int(size)) }
+        let events = delegated ? session?.events : nil
+        if let data {
+            task.markCompleted()
+            data(error == nil ? contents : nil, response, error)
+        } else if let download {
+            task.markCompleted()
+            download(error == nil ? location : nil, response, error)
+        } else if let events {
+            if error == nil, let location {
+                if size > 0 { events.task(task, didWrite: size, total: size, expected: size) }
+                task.markCompleted()
+                events.task(task, didFinishDownloadingTo: location)
+            } else if error == nil, !contents.isEmpty {
+                events.task(task, didReceive: contents)
+            }
+            task.markCompleted()
+            events.task(task, didCompleteWith: error)
+        } else {
+            task.markCompleted()
+        }
+        // Each call above waited for the program: what it left of the
+        // download's file is removed.
+        if let location { try? FileManager.default.removeItem(at: location) }
+        // corelibs fails the task it made, which nothing hears (see
+        // Forwarder.task), and drops it: the session can then finish. A
+        // protocol class registered since the task was made may take it
+        // instead; its load is unheard as well.
+        task.first.resume()
+        session?.ended(task)
     }
 }
 
