@@ -85,6 +85,23 @@ struct LoaderTests {
         ])
     }
 
+    @Test("A copy's state says how many bytes were copied")
+    func copyFile() throws {
+        let exe = try FixtureBuilder.executable("copy_file.c")
+        let directory = exe.deletingLastPathComponent()
+        let result = try runPerry([exe.path, directory.appending(path: "from").path, directory.appending(path: "to").path])
+        #expect(result.status == 0, "\(result.stderr)")
+        #expect(result.stdout.lines == [
+            "clone -1, unsupported 1",
+            "new state 0 0",
+            "copy 0",
+            "copied 0 11",
+            "other -1, invalid 1",
+            "free 0",
+            "read 11 eleven byte",
+        ])
+    }
+
     @Test("Missing weak imports are NULL; missing calls are reported")
     func missingImports() throws {
         let exe = try FixtureBuilder.executable("imports.c")
