@@ -631,13 +631,23 @@ void *darwin_SteamInternal_ContextInit(void *data) {
 // without one, the current versions are asked for.
 
 static char bundled_library[4096];
+static void *(*lookup_shipped_symbol)(const char *path, const char *name);
 
 /// The app's bundle, from the loader: where its libsteam_api.dylib is, in
-/// its Frameworks or, as older games ship it, beside its executable.
+/// its Frameworks, in Unity's plug-in or, as older games ship it, beside
+/// its executable.
 __attribute__((visibility("default")))
 void perry_provider_startup(const perry_startup_info *info) {
-    if (info && info->bundle_path)
-        snprintf(bundled_library, sizeof(bundled_library), "%s/Contents/Frameworks/libsteam_api.dylib", info->bundle_path);
+    if (info && info->version >= 5)
+        lookup_shipped_symbol = info->lookup_shipped_symbol;
+    static const char *const places[] = {
+        "PlugIns/steam_api.bundle/Contents/MacOS", "Plugins/steam_api.bundle/Contents/MacOS", "PlugIns", "Plugins", "Frameworks",
+    };
+    for (unsigned i = 0; info && info->bundle_path && i < sizeof(places) / sizeof(places[0]); i++) {
+        snprintf(bundled_library, sizeof(bundled_library), "%s/Contents/%s/libsteam_api.dylib", info->bundle_path, places[i]);
+        if (access(bundled_library, R_OK) == 0)
+            return;
+    }
     if (info && info->executable_path && (!bundled_library[0] || access(bundled_library, R_OK) != 0)) {
         snprintf(bundled_library, sizeof(bundled_library), "%s", info->executable_path);
         char *slash = strrchr(bundled_library, '/');
@@ -998,10 +1008,20 @@ bool darwin_SteamAPI_ManualDispatch_GetAPICallResult(HSteamPipe pipe, SteamAPICa
 
 // MARK: - The rest
 
-/// Valve's flat C API (SteamAPI_ISteamUser_GetSteamID…) is not here: games
-/// built in C++ call the interfaces directly. A trace names what is missed.
+/// Valve's flat C API (SteamAPI_ISteamUser_GetSteamID…), which games not
+/// built in C++ use, Steamworks.NET's among them: each function takes an
+/// interface and calls one of its methods, with nothing of libsteam_api's
+/// own state, so those in the app's own libsteam_api.dylib do as well with
+/// the interfaces given out here, and know the SDK's vtables. The program
+/// has to be running to load that library: a game that links it finds them
+/// by dlsym only. A trace names what is missed.
 __attribute__((visibility("default")))
 void *perry_provider_symbol(const char *name) {
+    if (lookup_shipped_symbol && strncmp(name, "_SteamAPI_ISteam", 16) == 0) {
+        void *function = lookup_shipped_symbol(bundled_library, name);
+        if (function)
+            return function;
+    }
     TRACE("no %s", name);
     return NULL;
 }
