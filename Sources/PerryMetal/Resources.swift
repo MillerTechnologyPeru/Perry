@@ -1,6 +1,7 @@
 import CPerryGeometry
 import CPerryMetal
 import PerryObjCInterop
+import PerryShaderCompiler
 
 // MTLBuffer, and the libraries, functions and compute pipeline states made
 // from metallibs. Each holds metal2vulkan's handle and its device.
@@ -84,6 +85,9 @@ open class MTLLibrary: NSObject, MTLLibraryProtocol {
     var label: String?
     /// The hash of the library's bytes, when ShaderManifest is on.
     var contentHash: UInt64?
+    /// The source of a library compiled here that has function constants:
+    /// it is compiled again with their values for each function made with any.
+    var source: (text: String, options: ShaderOptions)?
 
     init(handle: perry_m2v_handle, device: MTLDevice) {
         self.handle = handle
@@ -129,6 +133,11 @@ open class MTLLibrary: NSObject, MTLLibraryProtocol {
             return nil
         }
         let entries = constantValues?.entries ?? []
+        if let source, !entries.isEmpty {
+            var options = source.options
+            options.constants = entries.map(\.shaderConstant)
+            return owner.makeLibrary(source: source.text, options: options, error)?.newFunction(name: name)
+        }
         let (function, message) = MTLFunctionConstantValues.withValues(entries) { values, count in
             M2V.call { M2V.api.library_new_function_with_constant_values(handle, name, values, count, $0) }
         }
@@ -163,6 +172,31 @@ open class MTLFunctionConstantValues: NSObject {
         var index: UInt32
         var type: UInt32
         var bytes: [UInt8]
+
+        /// The value as PerryShaderCompiler takes it.
+        var shaderConstant: ShaderConstant {
+            func lanes<T: FixedWidthInteger>(_: T.Type, _ text: (T) -> String) -> String {
+                let size = MemoryLayout<T>.size
+                return stride(from: 0, to: bytes.count - bytes.count % size, by: size).map { start in
+                    text(bytes[start..<(start + size)].reversed().reduce(T.zero) { $0 << 8 | T(truncatingIfNeeded: $1) })
+                }.joined(separator: ", ")
+            }
+            let value = switch type {
+            case 3...6: lanes(UInt32.self) { "__builtin_bit_cast(float, 0x\(String($0, radix: 16))u)" }
+            case 16...19: lanes(UInt16.self) { "__builtin_bit_cast(half, ushort(0x\(String($0, radix: 16))))" }
+            case 29...32: lanes(Int32.self) { "int(\($0)L)" }
+            case 33...36: lanes(UInt32.self) { "\($0)u" }
+            case 37...40: lanes(Int16.self) { "short(\($0))" }
+            case 41...44: lanes(UInt16.self) { "ushort(\($0))" }
+            case 45...48: lanes(Int8.self) { "char(\($0))" }
+            case 49...52: lanes(UInt8.self) { "uchar(\($0))" }
+            case 53...56: lanes(UInt8.self) { $0 == 0 ? "false" : "true" }
+            case 81...84: lanes(UInt64.self) { "long(0x\(String($0, radix: 16))uL)" }
+            case 85...88: lanes(UInt64.self) { "0x\(String($0, radix: 16))uL" }
+            default: "0"
+            }
+            return ShaderConstant(index: name == nil ? Int(index) : nil, name: name, value: value)
+        }
     }
 
     private(set) var entries: [Entry] = []
