@@ -1,17 +1,28 @@
 --- Compat/Grid.swift
 +++ Compat/Grid.swift
-@@ -13,2 +13,2 @@
+@@ -10,7 +10,7 @@
+ //  share as it can. Each row is as tall as its tallest child. Every child
+ //  is made, not only those its scroll view shows.
+ 
 -#if os(iOS) || os(visionOS)
 +#if os(iOS) || os(visionOS) || os(macOS)
  public import SwiftUICore
+ 
+ // MARK: - GridItem
 --- Compat/LazyStack.swift
 +++ Compat/LazyStack.swift
-@@ -14,3 +14,3 @@
+@@ -11,7 +11,7 @@
+ //  a scroll view every child is made. Pinned section headers (and footers)
+ //  stay at the viewport's edge while their section passes under it.
+ 
 -#if os(iOS) || os(visionOS)
 +#if os(iOS) || os(visionOS) || os(macOS)
  public import SwiftUICore
  import Foundation
-@@ -57,3 +57,8 @@
+ 
+@@ -55,15 +55,23 @@
+     }
+ 
      public var body: some View {
 +        #if os(macOS)
 +        // The UIKit viewport is unavailable on macOS. Lay out all rows
@@ -20,26 +31,30 @@
 +        #else
          _VariadicView.Tree(LazyStackRoot(
              axis: .vertical,
-@@ -62,4 +67,5 @@
+             crossAlignment: LazyStackRoot.CrossAlignment(alignment),
+             spacing: spacing ?? LazyStackRoot.defaultSpacing,
              pinnedViews: pinnedViews
          )) { content }
 +        #endif
      }
  }
-@@ -67 +73,3 @@
+ 
 +#endif
 +#if os(iOS) || os(visionOS)
  // MARK: - LazyHStack
+ 
+ /// A view that arranges its children in a line that grows horizontally,
 --- Compat/Canvas.swift
 +++ Compat/Canvas.swift
-@@ -5,12 +5,16 @@
+@@ -4,14 +4,18 @@
+ //
  //  Status: Implemented
  //
 -//  A view drawn by a closure: a UIKit view whose drawRect: hands the
 +//  A view drawn by a closure: a platform view whose draw method hands the
  //  renderer a graphics context on the current Core Graphics context, and
  //  redraws whenever the canvas is updated. Symbols aren't resolved here.
-
+ 
 -#if os(iOS) || os(visionOS)
 +#if os(iOS) || os(visionOS) || os(macOS)
  public import CoreGraphics
@@ -49,11 +64,13 @@
 +#else
  public import UIKit
 +#endif
-
+ 
  /// A view type that supports immediate mode drawing.
-@@ -56,4 +60,42 @@
+ @available(SwiftUI_v3_0, *)
+@@ -55,6 +59,47 @@
+     }
  }
-
+ 
 +#if os(macOS)
 +struct CanvasRepresentable: NSViewRepresentable {
 +    var renderer: (inout GraphicsContext, CGSize) -> Void
@@ -77,13 +94,16 @@
 +    var opaqueBackground = false
 +
 +    override var isFlipped: Bool { true }
-+    override var isOpaque: Bool { opaqueBackground }
++    override var isOpaque: Bool {
++        get { opaqueBackground }
++        set { opaqueBackground = newValue }
++    }
 +
 +    override func draw(_ dirtyRect: NSRect) {
 +        guard let renderer, let cgContext = NSGraphicsContext.current?.cgContext else { return }
 +        cgContext.saveGState()
 +        defer { cgContext.restoreGState() }
-+        if isOpaque {
++        if opaqueBackground {
 +            cgContext.setFillColor(NSColor.black.cgColor)
 +            cgContext.fill(dirtyRect)
 +        }
@@ -94,16 +114,23 @@
 +#else
  struct CanvasRepresentable: UIViewRepresentable {
      var renderer: (inout GraphicsContext, CGSize) -> Void
-@@ -87,2 +129,3 @@
+     var isOpaque: Bool
+@@ -86,3 +131,4 @@
+     }
  }
  #endif
 +#endif
 --- Compat/Controls.swift
 +++ Compat/Controls.swift
-@@ -72,1 +72,6 @@
+@@ -69,6 +69,11 @@
+     }
+ }
+ 
 +#endif
 +
 +// The task modifiers use SwiftUI's view lifecycle on macOS too.
 +#if os(iOS) || os(visionOS) || os(macOS)
 +public import SwiftUICore
  // MARK: - _TaskModifier2
+ 
+ /// The modifier `task` uses from iOS 26, which names its task and may give
