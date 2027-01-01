@@ -10,7 +10,7 @@ for path in "$perry" "$app"; do
     test -x "$path" || { echo "Missing executable: $path" >&2; exit 1; }
 done
 test -f "$root/.build/i386/bin/libPerryCarbon.so"
-for tool in Xvfb xdotool xwd; do command -v "$tool" >/dev/null; done
+for tool in Xvfb xdotool xwd python3; do command -v "$tool" >/dev/null; done
 
 work=$(mktemp -d)
 server=
@@ -47,17 +47,69 @@ for attempt in {1..200}; do
 done
 test -n "$window" || { echo "BitPaint window did not appear" >&2; exit 1; }
 xdotool windowfocus --sync "$window"
-xdotool mousemove --window "$window" 70 70
-# Wait for the first drawing pass before capturing the initial canvas.
+# The pointer's place in the window, which is in a cell of the canvas.
+spot=70
+xdotool mousemove --window "$window" "$spot" "$spot"
 snapshot() { xwd -silent -id "$window" -out "$1"; }
+# The color a snapshot has under the pointer, as hexadecimal blue, green and
+# red: ffffff in the empty canvas, and 000000 in a painted cell.
+pointer_color() {
+    python3 -I - "$1" "$spot" <<'PY'
+import struct
+import sys
+data = open(sys.argv[1], "rb").read()
+spot = int(sys.argv[2])
+header = struct.unpack(">25I", data[:100])
+# The pixels follow the header and the colors, a row after another.
+at = header[0] + header[19] * 12 + spot * header[12] + spot * header[11] // 8
+print(data[at:at + 3].hex())
+PY
+}
+# Where two snapshots differ: how many pixels, and the rectangle around them
+# in the window.
+difference() {
+    python3 -I - "$1" "$2" <<'PY'
+import struct
+import sys
+images = []
+for path in sys.argv[1:3]:
+    data = open(path, "rb").read()
+    header = struct.unpack(">25I", data[:100])
+    width, height, depth, row = header[4], header[5], header[11] // 8, header[12]
+    images.append((width, height, depth, row, data[header[0] + header[19] * 12:]))
+(width, height, depth, row, before), after = images[0], images[1]
+if (width, height, depth, row) != after[:4]:
+    print("the window went from %dx%d to %dx%d" % (width, height, after[0], after[1]))
+    sys.exit()
+after = after[4]
+count, left, top, right, bottom = 0, width, height, -1, -1
+for y in range(height):
+    start = y * row
+    if before[start:start + row] == after[start:start + row]:
+        continue
+    for x in range(width):
+        at = start + x * depth
+        if before[at:at + depth] != after[at:at + depth]:
+            count += 1
+            left, right = min(left, x), max(right, x)
+            top, bottom = min(top, y), max(bottom, y)
+print("%d pixels differ, from (%d, %d) to (%d, %d)" % (count, left, top, right, bottom))
+PY
+}
+# The window is on the display before BitPaint has drawn in it, and stays as
+# it is until then. Wait for the first drawing pass, which leaves the canvas
+# white under the pointer, before capturing the initial canvas.
 snapshot "$work/before.xwd"
 for attempt in {1..50}; do
     sleep 0.2
     snapshot "$work/current.xwd"
-    if cmp -s "$work/before.xwd" "$work/current.xwd"; then break; fi
+    if cmp -s "$work/before.xwd" "$work/current.xwd" && [ "$(pointer_color "$work/current.xwd")" = ffffff ]; then break; fi
     mv "$work/current.xwd" "$work/before.xwd"
 done
-test -f "$work/current.xwd" || { echo "Canvas did not stabilize" >&2; exit 1; }
+test -f "$work/current.xwd" || {
+    echo "Canvas did not stabilize: $(pointer_color "$work/before.xwd") under the pointer" >&2
+    exit 1
+}
 
 xdotool mousedown 1
 sleep 0.3
@@ -77,7 +129,12 @@ for attempt in {1..100}; do
     if cmp -s "$work/before.xwd" "$work/reset.xwd"; then break; fi
     sleep 0.1
 done
-cmp -s "$work/before.xwd" "$work/reset.xwd" || { echo "Reset did not restore the canvas" >&2; exit 1; }
+cmp -s "$work/before.xwd" "$work/reset.xwd" || {
+    echo "Reset did not restore the canvas: $(pointer_color "$work/reset.xwd") under the pointer," \
+        "$(pointer_color "$work/painted.xwd") once painted;" \
+        "$(difference "$work/before.xwd" "$work/reset.xwd")" >&2
+    exit 1
+}
 
 xdotool key --clearmodifiers Super_L+q
 for attempt in {1..100}; do
