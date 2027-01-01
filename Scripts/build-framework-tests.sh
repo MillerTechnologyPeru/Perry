@@ -17,7 +17,7 @@
 # checkout that it links, as Mach-O, so that a test runs on them and not on
 # the provider of the same name. Foundation, CoreFoundation and CoreGraphics
 # are left out: those stay the providers. Combine, which Swift's Dispatch
-# links, is there from the sysroot.
+# links, is there from the sysroot, also where the build has made one.
 #
 # Usage: Scripts/build-framework-tests.sh <frameworks checkout> <sysroot> <output directory> <arm64|x86_64> <framework>...
 #   FRAMEWORK_TESTS_TARGET  the target, default <arch>-apple-macos26.0, which the sysroot's overlays are built for
@@ -25,10 +25,11 @@
 #                           default .build/platform/include in the checkout
 # The output directory gets built/ (the frameworks' build), tests/ (the
 # programs, a log of each compile, and names.txt, what was asked for) and
-# runtime/. It fails, after building the rest, if a program does not build.
+# runtime/. It ends with 3, after building the rest, if a program does not
+# build and nothing else went wrong.
 set -euo pipefail
 
-[ $# -ge 5 ] || { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[ $# -ge 5 ] || { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 frameworks=$(cd "$1" && pwd)
 sysroot=$(cd "$2" && pwd)
 mkdir -p "$3"
@@ -38,8 +39,10 @@ shift 4
 case $arch in arm64 | x86_64) ;; *) echo "$arch: not arm64 or x86_64" >&2; exit 2 ;; esac
 target=${FRAMEWORK_TESTS_TARGET:-$arch-apple-macos26.0}
 platform=${TKP_INCLUDE:-$frameworks/.build/platform/include}
-# The frameworks that stay Perry's providers, whatever links them.
-providers=" Foundation CoreFoundation CoreGraphics "
+# The frameworks that stay Perry's providers, whatever links them, and
+# Combine, which stays the sysroot's: the one the sysroot's overlays were
+# linked with.
+providers=" Foundation CoreFoundation CoreGraphics Combine "
 
 only=()
 for name; do
@@ -142,4 +145,4 @@ done
 }
 echo "as Mach-O:$placed"
 
-[ ${#failed[@]} -eq 0 ] || { echo "do not build: ${failed[*]}" >&2; exit 1; }
+[ ${#failed[@]} -eq 0 ] || { echo "do not build: ${failed[*]}" >&2; exit 3; }

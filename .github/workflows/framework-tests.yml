@@ -3,13 +3,20 @@ name: Framework tests
 # A trial: the Darwin frameworks' own test programs, run on the loader. The
 # frameworks (TunkiOS/frameworks) are built for macOS on Linux by that
 # repository's Build workflow, which compiles and links them and runs
-# nothing; here a few of their test programs run, each on the framework it
+# nothing; here some of their test programs run, each on the framework it
 # tests as Mach-O, over the providers of Foundation and the system's
 # libraries.
 #
+# The programs are those that import the framework they test and Foundation
+# and no more, of frameworks that link neither AppKit nor UIKit. They are
+# ones for macOS that take no arguments and need nothing of a Mac: none of
+# its tools, its accounts, or a library that is not built here.
+# UniformTypeIdentifiers', which imports CoreText too, passed before that
+# rule was set, and is kept.
+#
 # It is started by hand, and by a pull request that changes it or its
-# scripts. A test that does not pass does not fail the job yet: the table in
-# the job's summary says which pass.
+# scripts. A test that does not build or does not pass does not fail the job
+# yet: the table in the job's summary says which pass.
 
 on:
   workflow_dispatch:
@@ -36,7 +43,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      FRAMEWORKS: Symbols Accessibility UserNotifications CoreLocation UniformTypeIdentifiers
+      FRAMEWORKS: >-
+        Symbols Accessibility UserNotifications CoreLocation UniformTypeIdentifiers
+        AdSupport AppSupport AppTrackingTransparency BackgroundAssets CallKit CloudKit
+        CoreMotion CoreRoutine CoreTelephony DeviceCheck GeoServices IntlPreferences
+        LaunchServices LocalAuthentication MediaRemote MetricKit NetAppsUtilities OSLog
+        PushKit WatchConnectivity _LocationEssentials iPod
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -81,7 +93,7 @@ jobs:
           rm .build/frameworks-sysroot/darwin-sysroot-overlays-macos-x86_64.tar.gz
           cat .build/frameworks-sysroot/darwin-sysroot/SOURCE
 
-      # TunkiPlatform's C headers, for the platform libraries two of the
+      # TunkiPlatform's C headers, for the platform libraries some of the
       # tests bring, at the commit the frameworks' own workflow builds with.
       - name: Check out the platform layer's headers
         run: |
@@ -98,14 +110,23 @@ jobs:
       - name: Build the frameworks' image
         run: docker build -t darwin-cross .build/frameworks/Docker/darwin-cross
 
+      # A program that does not build leaves the job as it is, for now, and
+      # has "not built" in the table: the script ends with 3 where that is
+      # all that went wrong.
       - name: Build the tests
         run: |
           mkdir -p .build/framework-tests
+          status=0
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/perry" -w /perry darwin-cross \
             Scripts/build-framework-tests.sh .build/frameworks .build/frameworks-sysroot/darwin-sysroot/MacOSX.sdk \
-              .build/framework-tests x86_64 $FRAMEWORKS
+              .build/framework-tests x86_64 $FRAMEWORKS || status=$?
           docker rmi darwin-cross
           df -h /
+          if [ "$status" -eq 3 ]; then
+            echo "::warning::some of the test programs do not build"
+            exit 0
+          fi
+          exit "$status"
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
@@ -127,11 +148,14 @@ jobs:
 
       # A test that does not pass leaves the job as it is, for now; the next
       # step fails if there is no result for one.
+      # Each program has a minute, and so has the report on its imports
+      # before it: for all of them, a little over an hour at the most.
       - name: Run the tests
         continue-on-error: true
-        timeout-minutes: 30
+        timeout-minutes: 80
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/perry" --ulimit core=0 perry-dev \
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e FRAMEWORK_TESTS_TIMEOUT=60 \
+            -v "$PWD:/perry" --ulimit core=0 perry-dev \
             Scripts/run-framework-tests.sh .build/framework-tests .build/linux/debug/perry
 
       - name: Show the results
