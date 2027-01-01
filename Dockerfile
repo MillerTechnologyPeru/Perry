@@ -111,7 +111,9 @@ RUN apt-get update \
     fi \
  && printf '%s\n' \
         'target_sources(cxx_shared PRIVATE /tmp/llvm-zones.cpp)' \
-        'target_link_options(cxx_shared PRIVATE -Wl,--wrap=_Znwm,--wrap=_ZdlPv,--wrap=_ZdlPvm)' \
+        'target_link_options(cxx_shared PRIVATE -Wl,--wrap=_Znwm,--wrap=_ZdlPv,--wrap=_ZdlPvm,--wrap=_Znam,--wrap=_ZdaPv)' \
+        'target_link_options(cxx_shared PRIVATE -Wl,--wrap=_ZnwmSt11align_val_t,--wrap=_ZdlPvSt11align_val_t,--wrap=_ZdlPvmSt11align_val_t)' \
+        'target_link_options(cxx_shared PRIVATE -Wl,--wrap=_ZnamSt11align_val_t,--wrap=_ZdaPvSt11align_val_t)' \
         >> /tmp/llvm/libcxx/src/CMakeLists.txt \
  && cmake -G Ninja -S /tmp/llvm/runtimes -B /tmp/llvm-build -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19 \
