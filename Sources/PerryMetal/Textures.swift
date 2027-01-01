@@ -216,6 +216,15 @@ open class MTLTexture: NSObject, MTLTextureProtocol {
         if let message { metalWarning("getBytes: \(message)") }
     }
 
+    /// Perry's, for a drawable over the texture that is told to present
+    /// before the committed work that draws it is done, as an app may from
+    /// the command buffer's scheduled handler: presents it then. False when
+    /// there is nothing to wait for.
+    @ObjCMethod("_perryPresentWhenDrawn:") func presentWhenDrawn(_ drawable: NSObject?) -> Bool {
+        guard let drawable, let drawnBy else { return false }
+        return drawnBy.whenCompleted { MTLCommandBuffer.present(drawable) }
+    }
+
     /// Perry's, for CAMetalLayer: the 2D texture's pixels as they are, rows
     /// top first, into `pixels`; their layout as
     /// -[CALayer _perrySetPixels:width:height:opaque:layout:] takes it (3 for
