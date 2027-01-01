@@ -19,11 +19,27 @@ import Synchronization
 //   AIRText.finish      AIR's address spaces, operations and metadata
 //   clang               bitcode, which LibraryWriter puts in a library
 
+/// A function constant's value, as MTLFunctionConstantValues has it.
+public struct ShaderConstant: Sendable {
+    /// What it is set by: its index, or its name.
+    public var index: Int?, name: String?
+    /// The value in C++: a literal, or one for each lane, with commas.
+    public var value: String
+
+    public init(index: Int?, name: String?, value: String) {
+        self.index = index
+        self.name = name
+        self.value = value
+    }
+}
+
 public struct ShaderOptions: Sendable {
     /// MTLCompileOptions.fastMathEnabled, which is on unless turned off.
     public var fastMath = true
     /// Macros to define, as name and value.
     public var macros: [(name: String, value: String)] = []
+    /// The function constants that are set. The others are not defined, and 0.
+    public var constants: [ShaderConstant] = []
 
     public init(fastMath: Bool = true, macros: [(name: String, value: String)] = []) {
         self.fastMath = fastMath
@@ -42,7 +58,7 @@ public enum ShaderCompiler {
     }
 
     /// Counts changes to what this compiler makes of a source, for caches.
-    public static let version = 1
+    public static let version = 2
 
     /// The clang to run: PERRY_METAL_CLANG, else the first in PERRY_LLVM_BIN
     /// or on PATH.
