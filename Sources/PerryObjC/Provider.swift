@@ -55,12 +55,14 @@ public func perry_provider_startup(_ info: UnsafePointer<perry_startup_info>?) {
 
 /// Called for every Mach-O image once all of a launch's (or a dlopen's)
 /// are mapped, before any initializer runs: their metadata and categories
-/// are registered, as dyld's map_images does.
+/// are registered, as dyld's map_images does. The runtime knows an image by
+/// the name dyld and dladdr give it (perry_image_name), which is what
+/// class_getImageName and objc_copyImageNames report.
 @c
 public func perry_provider_image_map(_ image: UnsafePointer<perry_image_info>?) {
     guard let image, let header = image.pointee.header else { return }
     RootClasses.bootstrap()
-    Runtime.registerImage(header: header, slide: image.pointee.slide, path: image.pointee.path)
+    Runtime.registerImage(header: header, slide: image.pointee.slide, path: perry_image_name(image))
 }
 
 /// Called for each Mach-O image just before its initializers run: its
@@ -69,7 +71,7 @@ public func perry_provider_image_map(_ image: UnsafePointer<perry_image_info>?) 
 public func perry_provider_image_init(_ image: UnsafePointer<perry_image_info>?) {
     guard let image, let header = image.pointee.header else { return }
     RootClasses.bootstrap()
-    Runtime.mapImage(header: header, slide: image.pointee.slide, path: image.pointee.path)
+    Runtime.mapImage(header: header, slide: image.pointee.slide, path: perry_image_name(image))
 }
 
 /// Legacy code can write an IMP through a method record and then request
