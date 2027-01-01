@@ -1,0 +1,164 @@
+name: Framework tests
+
+# A trial: the Darwin frameworks' own test programs, run on the loader. The
+# frameworks (TunkiOS/frameworks) are built for macOS on Linux by that
+# repository's Build workflow, which compiles and links them and runs
+# nothing; here a few of their test programs run, each on the framework it
+# tests as Mach-O, over the providers of Foundation and the system's
+# libraries.
+#
+# It is started by hand, and by a pull request that changes it or its
+# scripts. A test that does not pass does not fail the job yet: the table in
+# the job's summary says which pass.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The run of TunkiOS/frameworks' Build workflow to take the sysroot and the commit from; default: the newest on main that has one"
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/framework-tests.yml
+      - Scripts/build-framework-tests.sh
+      - Scripts/run-framework-tests.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: framework-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  framework-tests:
+    name: Framework tests x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      FRAMEWORKS: Symbols Accessibility UserNotifications CoreLocation UniformTypeIdentifiers
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      # The sysroot with Swift's standard library, the base overlays and
+      # Foundation takes that repository's jobs more than an hour to build,
+      # and is kept for a week as an artifact of each run. The frameworks and
+      # the tests are built from the commit the sysroot was built from.
+      - name: Find the frameworks' build
+        id: frameworks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          run=$RUN
+          if [ -z "$run" ]; then
+            run=$(gh api "repos/TunkiOS/frameworks/actions/artifacts?name=darwin-sysroot-overlays-macos-x86_64&per_page=100" \
+              --jq '[.artifacts[] | select(.expired | not) | select(.workflow_run.head_branch == "main") | select(.workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
+          fi
+          [ -n "$run" ] || { echo "no run of TunkiOS/frameworks on main has a darwin-sysroot-overlays-macos-x86_64 artifact"; exit 1; }
+          commit=$(gh api "repos/TunkiOS/frameworks/actions/runs/$run" --jq .head_sha)
+          echo "run $run, commit $commit"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the frameworks
+        uses: actions/checkout@v7
+        with:
+          repository: TunkiOS/frameworks
+          ref: ${{ steps.frameworks.outputs.commit }}
+          path: .build/frameworks
+
+      - name: Download the sysroot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ steps.frameworks.outputs.run }}" -R TunkiOS/frameworks \
+            -n darwin-sysroot-overlays-macos-x86_64 -D .build/frameworks-sysroot
+          tar -xzf .build/frameworks-sysroot/darwin-sysroot-overlays-macos-x86_64.tar.gz -C .build/frameworks-sysroot
+          rm .build/frameworks-sysroot/darwin-sysroot-overlays-macos-x86_64.tar.gz
+          cat .build/frameworks-sysroot/darwin-sysroot/SOURCE
+
+      # TunkiPlatform's C headers, for the platform libraries two of the
+      # tests bring, at the commit the frameworks' own workflow builds with.
+      - name: Check out the platform layer's headers
+        run: |
+          revision=$(grep -A 4 'repository: TunkiOS/Platform' .build/frameworks/.github/workflows/build.yml \
+            | sed -n 's/^ *ref: *//p' | head -n 1)
+          [ -n "$revision" ] || { echo "the frameworks' workflow names no commit of TunkiOS/Platform"; exit 1; }
+          git init -q .build/frameworks/.build/platform
+          git -C .build/frameworks/.build/platform fetch -q --depth 1 https://github.com/TunkiOS/Platform.git "$revision"
+          git -C .build/frameworks/.build/platform checkout -q FETCH_HEAD
+
+      # swift.org's toolchain with ld64, which builds Mach-O on Linux. Its
+      # Swift is the one the sysroot's modules were compiled with, which the
+      # image the loader is built in need not have.
+      - name: Build the frameworks' image
+        run: docker build -t darwin-cross .build/frameworks/Docker/darwin-cross
+
+      - name: Build the tests
+        run: |
+          mkdir -p .build/framework-tests
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/perry" -w /perry darwin-cross \
+            Scripts/build-framework-tests.sh .build/frameworks .build/frameworks-sysroot/darwin-sysroot/MacOSX.sdk \
+              .build/framework-tests x86_64 $FRAMEWORKS
+          docker rmi darwin-cross
+          df -h /
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The Tests workflow's image, from its cache, which this one does not
+      # write to.
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: perry-dev
+          cache-from: type=gha,scope=perry-dev-x86_64
+
+      - name: Build
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/perry" perry-dev \
+            swift build --scratch-path .build/linux
+
+      # A test that does not pass leaves the job as it is, for now; the next
+      # step fails if there is no result for one.
+      - name: Run the tests
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/perry" --ulimit core=0 perry-dev \
+            Scripts/run-framework-tests.sh .build/framework-tests .build/linux/debug/perry
+
+      - name: Show the results
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f .build/framework-tests/summary.md ] || { echo "no table of results"; exit 1; }
+          {
+            echo "## Framework tests, TunkiOS/frameworks at ${{ steps.frameworks.outputs.commit }}"
+            echo
+            cat .build/framework-tests/summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          for name in $FRAMEWORKS; do
+            grep -q "^| $name |" .build/framework-tests/summary.md || { echo "no result for $name"; exit 1; }
+          done
+
+      - name: Pack the logs
+        if: ${{ !cancelled() }}
+        run: |
+          cd .build/framework-tests 2>/dev/null || exit 0
+          files=$(ls -d logs summary.md tests/*.log tests/names.txt built/summary.txt built/logs 2>/dev/null) || true
+          [ -z "$files" ] || tar -czf ../../framework-tests-logs.tar.gz $files
+
+      - name: Upload the logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: framework-tests-logs
+          path: framework-tests-logs.tar.gz
+          if-no-files-found: ignore
+          retention-days: 7
