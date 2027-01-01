@@ -26,7 +26,7 @@ enum StandInClasses {
         ("NSForm", "NSMatrix"), ("NSCollectionViewItem", "NSViewController"),
         ("NSRuleEditorViewSlice", "NSView"), ("NSRuleEditorViewSliceRow", "NSRuleEditorViewSlice"),
         ("NSMenuItemCell", "NSButtonCell"), ("NSToolbarSeparatorItem", "NSToolbarItem"),
-        ("NSDictionaryController", "NSArrayController"), ("NSPageController", "NSViewController"), ("NSTextFinder", "NSObject"),
+        ("NSPageController", "NSViewController"), ("NSTextFinder", "NSObject"),
         // AddressBook.
         ("ABPeoplePickerView", "NSView"), ("ABPersonView", "NSView"),
         // Automator.
