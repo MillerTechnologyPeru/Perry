@@ -129,6 +129,11 @@ class SteamToolTests(unittest.TestCase):
         self.assertEqual(env["FEX_THUNKHOSTLIBS"], str(host.resolve().parent / "HostThunks"))
         self.assertEqual(env["FEX_THUNKGUESTLIBS"], str(guest.resolve().parent / "GuestThunks"))
         self.assertEqual((env["SDL_VIDEODRIVER"], env["SDL_VIDEO_FORCE_EGL"]), ("x11", "0"))
+        # A driver with no display is kept, with X11 and the libraries there.
+        for driver in ("dummy", "offscreen"):
+            env = {"DISPLAY": ":0", "SDL_VIDEODRIVER": driver}
+            steam.forward_opengl(env, str(fex), self.tool)
+            self.assertEqual(env, {"DISPLAY": ":0", "SDL_VIDEODRIVER": driver})
         # Without X11, with settings of the user's, or without the
         # libraries, nothing is changed.
         (host / "libGL-host.so").unlink()
