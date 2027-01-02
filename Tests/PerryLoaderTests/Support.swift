@@ -84,19 +84,30 @@ struct ProcessResult {
 enum TestError: Error, CustomStringConvertible {
     case commandFailed(String, ProcessResult)
     case missingTool(String)
+    /// The command had not ended after this many seconds, and was stopped.
+    case timedOut(String, Int, ProcessResult)
 
     var description: String {
         switch self {
         case .commandFailed(let command, let result):
             return "\(command) failed (\(result.status)):\n\(result.stdout)\(result.stderr)"
+        case .timedOut(let command, let seconds, let result):
+            // The end of what it wrote tells where it stopped.
+            return "\(command) had not ended after \(seconds) seconds.\nstdout ends:\n\(result.stdout.suffix(4000))\n"
+                + "stderr ends:\n\(result.stderr.suffix(4000))"
         case .missingTool(let tool):
             return "missing tool: \(tool)"
         }
     }
 }
 
+/// Runs a command and waits for it. One given a deadline, in seconds, is
+/// stopped when it has not ended by then, and the call throws with what the
+/// command had written: a program that waits for ever would otherwise hold
+/// its test, and the whole run, until the job's own limit.
 @discardableResult
-func run(_ executable: URL, _ arguments: [String], environment: [String: String] = [:]) throws -> ProcessResult {
+func run(_ executable: URL, _ arguments: [String], environment: [String: String] = [:],
+         deadline: Int? = nil) throws -> ProcessResult {
     let process = Process()
     process.executableURL = executable
     process.arguments = arguments
@@ -117,22 +128,39 @@ func run(_ executable: URL, _ arguments: [String], environment: [String: String]
     let out = try FileHandle(forWritingTo: outURL), err = try FileHandle(forWritingTo: errURL)
     process.standardOutput = out
     process.standardError = err
+    let exited = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in exited.signal() }
     try process.run()
+    var late = false
+    if let deadline, exited.wait(timeout: .now() + .seconds(deadline)) == .timedOut {
+        late = true
+        // Asked to end first; one that does not hear that is killed.
+        process.terminate()
+        if exited.wait(timeout: .now() + .seconds(5)) == .timedOut { kill(process.processIdentifier, SIGKILL) }
+    }
     process.waitUntilExit()
     try out.close()
     try err.close()
     let outData = try Data(contentsOf: outURL), errData = try Data(contentsOf: errURL)
-    return ProcessResult(
+    let result = ProcessResult(
         status: process.terminationStatus,
         signaled: process.terminationReason == .uncaughtSignal,
         stdout: String(decoding: outData, as: UTF8.self),
         stderr: String(decoding: errData, as: UTF8.self)
     )
+    if late, let deadline {
+        throw TestError.timedOut(([executable.lastPathComponent] + arguments).joined(separator: " "), deadline, result)
+    }
+    return result
 }
+
+/// The longest a program may run under perry in a test: many times what
+/// the slowest takes, and well inside the test job's own limit.
+let perryDeadline = 600
 
 func runPerry(_ arguments: [String], environment: [String: String] = [:]) throws -> ProcessResult {
     guard let perry = TestEnvironment.perry else { throw TestError.missingTool("perry") }
-    return try run(perry, arguments, environment: environment)
+    return try run(perry, arguments, environment: environment, deadline: perryDeadline)
 }
 
 /// Builds arm64 iOS Mach-O fixtures from C with clang and ld64.lld.
