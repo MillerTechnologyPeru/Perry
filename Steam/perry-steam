@@ -167,7 +167,10 @@ def forward_opengl(env, fex, data):
 
     The Intel root filesystem's Mesa needn't have a driver for an ARM GPU.
     FEX forwards libGL but not libEGL, so contexts are made with GLX, on X11.
+    A run that asked SDL for a driver with no display keeps it.
     """
+    if env.get("SDL_VIDEODRIVER") in ("dummy", "offscreen"):
+        return
     prefix = pathlib.Path(fex).resolve().parent.parent
     host = prefix / "lib/aarch64-linux-gnu/fex-emu/HostThunks"
     guest = prefix / "share/fex-emu/GuestThunks"
