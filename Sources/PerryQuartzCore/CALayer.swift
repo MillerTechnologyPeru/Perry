@@ -390,7 +390,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("position") func position() -> CGPoint { state.position }
     @ObjCMethod("setPosition:")
     func setPosition(_ position: CGPoint) {
-        change("position") {
+        change("position", moves: true) {
             if state.needsLayoutOnGeometryChange, state.position != position { state.needsLayout = true }
             state.position = position
         }
@@ -398,13 +398,13 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("anchorPoint") func anchorPoint() -> CGPoint { state.anchorPoint }
     @ObjCMethod("setAnchorPoint:")
     func setAnchorPoint(_ point: CGPoint) {
-        change("anchorPoint") {
+        change("anchorPoint", moves: true) {
             if state.needsLayoutOnGeometryChange, state.anchorPoint != point { state.needsLayout = true }
             state.anchorPoint = point
         }
     }
     @ObjCMethod("zPosition") func zPosition() -> CGFloat { state.zPosition }
-    @ObjCMethod("setZPosition:") func setZPosition(_ z: CGFloat) { change("zPosition") { state.zPosition = z } }
+    @ObjCMethod("setZPosition:") func setZPosition(_ z: CGFloat) { change("zPosition", moves: true) { state.zPosition = z } }
     @ObjCMethod("frame") func frame() -> CGRect { state.frame }
 
     /// The bounds and position the frame makes, each changing as a property.
@@ -423,7 +423,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("transform") func transform() -> CATransform3D { state.transform3D }
     @ObjCMethod("setTransform:")
     func setTransform(_ transform: CATransform3D) {
-        change("transform") {
+        change("transform", moves: true) {
             if state.needsLayoutOnGeometryChange, !CATransform3DEqualToTransform(state.transform3D, transform) { state.needsLayout = true }
             state.transform3D = transform
         }
@@ -431,7 +431,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("affineTransform") func affineTransform() -> CGAffineTransform { state.transform }
     @ObjCMethod("setAffineTransform:")
     func setAffineTransform(_ transform: CGAffineTransform) {
-        change("transform") {
+        change("transform", moves: true) {
             if state.needsLayoutOnGeometryChange,
                !CATransform3DEqualToTransform(state.transform3D, CATransform3D(transform)) {
                 state.needsLayout = true
@@ -456,7 +456,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     // MARK: Appearance
 
     @ObjCMethod("isHidden") func isHidden() -> Bool { state.hidden }
-    @ObjCMethod("setHidden:") func setHidden(_ hidden: Bool) { change("hidden") { state.hidden = hidden } }
+    @ObjCMethod("setHidden:") func setHidden(_ hidden: Bool) { change("hidden", moves: true) { state.hidden = hidden } }
     @ObjCMethod("autoresizingMask") func autoresizingMask() -> UInt32 { state.autoresizingMask }
     @ObjCMethod("setAutoresizingMask:") func setAutoresizingMask(_ mask: UInt32) { state.autoresizingMask = mask }
     @ObjCMethod("isDoubleSided") func isDoubleSided() -> Bool { state.doubleSided }
@@ -479,7 +479,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("isGeometryFlipped") func isGeometryFlipped() -> Bool { state.geometryFlipped }
     @ObjCMethod("setGeometryFlipped:") func setGeometryFlipped(_ flipped: Bool) { change("geometryFlipped") { state.geometryFlipped = flipped } }
     @ObjCMethod("opacity") func opacity() -> Float { state.opacity }
-    @ObjCMethod("setOpacity:") func setOpacity(_ opacity: Float) { change("opacity") { state.opacity = opacity } }
+    @ObjCMethod("setOpacity:") func setOpacity(_ opacity: Float) { change("opacity", moves: true) { state.opacity = opacity } }
     @ObjCMethod("masksToBounds") func masksToBounds() -> Bool { state.masksToBounds }
     @ObjCMethod("setMasksToBounds:") func setMasksToBounds(_ masks: Bool) { changed { state.masksToBounds = masks } }
     @ObjCMethod("cornerRadius") func cornerRadius() -> CGFloat { state.cornerRadius }
@@ -660,14 +660,14 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
     @ObjCMethod("actions") func actions() -> NSObject? { state.actions }
     @ObjCMethod("setActions:") func setActions(_ actions: NSObject?) { state.actions = actions }
     @ObjCMethod("compositingFilter") func compositingFilter() -> NSObject? { state.compositingFilter }
-    @ObjCMethod("setCompositingFilter:") func setCompositingFilter(_ filter: NSObject?) { state.compositingFilter = filter }
+    @ObjCMethod("setCompositingFilter:") func setCompositingFilter(_ filter: NSObject?) { changed { state.compositingFilter = filter } }
     @ObjCMethod("filters") func filters() -> NSObject? { state.filters }
     @ObjCMethod("setFilters:")
     func setFilters(_ filters: NSObject?) {
         let retained = ObjCRuntime.retain(filters?.objcObject)
         if let old = state.filters { ObjCRuntime.release(old.objcObject) }
         state.filters = retained.map { NSObject($0) }
-        Compositing.changed()
+        Compositing.changed(self)
     }
     @ObjCMethod("backgroundFilters") func backgroundFilters() -> NSObject? { state.backgroundFilters }
     @ObjCMethod("setBackgroundFilters:")
@@ -675,7 +675,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         let retained = ObjCRuntime.retain(filters?.objcObject)
         if let old = state.backgroundFilters { ObjCRuntime.release(old.objcObject) }
         state.backgroundFilters = retained.map { NSObject($0) }
-        Compositing.changed()
+        Compositing.changed(self)
     }
     @ObjCMethod("style") func style() -> NSObject? { state.style }
     @ObjCMethod("setStyle:") func setStyle(_ style: NSObject?) { state.style = style }
@@ -717,19 +717,20 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
 
     // MARK: Actions
 
-    /// Changes an animatable property, running the action for it.
-    func change(_ key: String, _ body: () -> Void) {
+    /// Changes an animatable property, running the action for it. One that
+    /// `moves` the layer changes where or whether it shows, not what it draws.
+    func change(_ key: String, moves: Bool = false, _ body: () -> Void) {
         state.explicitlySetKeys.insert(key)
         let old = Actions.wanted(for: self) ? AnimatedValue.model(of: self, key) : nil
         body()
         if let old { Actions.run(for: self, key: key, from: old) }
-        Compositing.changed()
+        if moves { Compositing.moved(self) } else { Compositing.changed(self) }
     }
 
     /// Changes a property that does not animate.
     func changed(_ body: () -> Void) {
         body()
-        Compositing.changed()
+        Compositing.changed(self)
     }
 
     /// The delegate's action, the layer's actions' or style's, then the
@@ -780,7 +781,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         state.animations.append((key, copy))
         CATransaction.added(copy)
         Presentation.track(self)
-        Compositing.changed()
+        Compositing.changed(self)
     }
 
     @ObjCMethod("removeAnimationForKey:")
@@ -788,7 +789,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         guard let index = state.animations.firstIndex(where: { $0.key == key }) else { return }
         let removed = state.animations.remove(at: index).animation
         Presentation.stopped(removed, on: self, finished: false)
-        Compositing.changed()
+        Compositing.changed(self)
     }
 
     @ObjCMethod("removeAllAnimations")
@@ -796,7 +797,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         let removed = state.animations
         state.animations = []
         for entry in removed { Presentation.stopped(entry.animation, on: self, finished: false) }
-        Compositing.changed()
+        Compositing.changed(self)
     }
 
     @ObjCMethod("animationForKey:")
@@ -889,6 +890,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
             sublayer.state.superlayer = nil
         }
         state.sublayers = []
+        Compositing.changed(self)
         for sublayer in sublayers?.elements ?? [] { addSublayer(sublayer.unsafeCast(to: CALayer.self)) }
     }
 
@@ -928,7 +930,7 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         if parent.mask?.objcObject == objcObject { parent.mask = nil }
         retained.state.superlayer = nil
         retained.state.rendered = false
-        Compositing.changed()
+        Compositing.changed(CALayer.wrap(superlayer))
     }
 
     /// Adds or moves `layer` to `index` among the sublayers.
@@ -938,11 +940,14 @@ open class CALayer: NSObject, CAMediaTimingProtocol {
         var index = index
         // Moving within the same layer: the index counts the layer itself.
         if retained.state.superlayer == objcObject, let current = self.index(of: layer), current < index { index -= 1 }
-        if let old = retained.state.superlayer { CALayer.state(of: old).sublayers.removeAll { $0.objcObject == layer.objcObject } }
+        if let old = retained.state.superlayer {
+            CALayer.state(of: old).sublayers.removeAll { $0.objcObject == layer.objcObject }
+            if old != objcObject { Compositing.changed(CALayer.wrap(old)) }
+        }
         if state.layoutManager != nil { state.needsLayout = true }
         state.sublayers.insert(retained, at: min(max(index, 0), state.sublayers.count))
         retained.state.superlayer = objcObject
-        Compositing.changed()
+        Compositing.changed(self)
     }
 
     func index(of layer: CALayer) -> Int? { state.sublayers.firstIndex { $0.objcObject == layer.objcObject } }
