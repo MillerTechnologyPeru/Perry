@@ -177,6 +177,8 @@ nonisolated(unsafe) private let SDL_SavePNG: (@convention(c) (UnsafeMutableRawPo
 enum FrameRate {
     nonisolated(unsafe) static let on = getenv("PERRY_UIKIT_FPS") != nil
     nonisolated(unsafe) static var glFrames = 0
+    /// How many times a masked layer and its sublayers were drawn as an image.
+    nonisolated(unsafe) static var flattened = 0
     nonisolated(unsafe) private static var frames = 0
     nonisolated(unsafe) private static var since = now()
     nonisolated(unsafe) private static var text = "fps -"
@@ -200,9 +202,9 @@ enum FrameRate {
         if time - since >= 1 {
             let elapsed = time - since
             text = "screen \(Int((Double(frames) / elapsed).rounded())) fps  GL \(Int((Double(glFrames) / elapsed).rounded())) fps"
-            let line = "perry: UIKit: \(text)\n"
+            let line = "perry: UIKit: \(text)  masked \(flattened)\n"
             _ = line.withCString { write(2, $0, strlen($0)) }
-            (frames, glFrames, since) = (0, 0, time)
+            (frames, glFrames, flattened, since) = (0, 0, 0, time)
         }
         try? renderer.setClipRect(nil)
         try? renderer.setScale(x: 2, y: 2)
