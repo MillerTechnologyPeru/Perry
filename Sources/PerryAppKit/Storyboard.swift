@@ -429,6 +429,8 @@ extension NSWindow {
             if decoded.bool(NibArchive.legacyWindowViewKey) { view.autoresizesSubviews = true }
             Send.void(window.objcObject, "setContentView:", view.objcObject)
         }
+        // Archives keep the window's toolbar under this unlikely key.
+        if let toolbar = decoded.object("NSViewClass")?.as(NSToolbar.self) { window.setToolbar(toolbar) }
         let minimum = decoded.has("NSWindowContentMinSize") ? decoded.size("NSWindowContentMinSize") : decoded.size("NSMinSize")
         if minimum != .zero { window.minSize = minimum }
         if decoded.has("NSWindowContentMaxSize") || decoded.has("NSMaxSize") {

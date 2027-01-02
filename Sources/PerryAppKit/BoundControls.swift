@@ -216,8 +216,13 @@ extension _PerryBinding {
     /// then the controller's, unless they are bound already.
     func attach(to column: NSTableColumn) -> Bool {
         let keys = keyPath.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
-        guard let observed, name == "value", let position = keys.firstIndex(of: "arrangedObjects") else { return false }
+        guard let observed, let position = keys.firstIndex(of: "arrangedObjects") else { return false }
         rowKeyPath = keys[(position + 1)...].joined(separator: ".")
+        guard name == "value" else {
+            // Its cells' color, font or state, which each row has its own of.
+            if !Self.cellKinds.contains(kind) { appKitWarning("binding \(name) of a table column isn't applied") }
+            return true
+        }
         column.valueBinding = self
         guard let table = column.tableView else { return true }
         let controller = keys[..<position]
@@ -230,6 +235,25 @@ extension _PerryBinding {
                               keyPath: (controller + ["selectionIndexes"]).joined(separator: "."), options: nil)
         }
         return true
+    }
+
+    /// The bindings of a column that its cell takes for each row.
+    private static let cellKinds: Set = ["textColor", "font", "enabled", "editable"]
+
+    /// Sets what a column's bindings other than its value give a row in the
+    /// cell about to show it.
+    static func apply(to cell: NSCell, column: NSTableColumn, row: NSObject) {
+        let bound = (BindingTable.bindings[column.objcObject] ?? [:]).values.filter { cellKinds.contains($0.kind) && !$0.observing }
+        for (kind, bindings) in Dictionary(grouping: bound, by: \.kind) {
+            let setter = "set" + kind.prefix(1).uppercased() + kind.dropFirst() + ":"
+            guard cell.responds(to: setter) else { continue }
+            let values = bindings.map { $0.value(ofRow: row) }
+            if kind == "enabled" || kind == "editable" {
+                Send.void(cell.objcObject, setter, bool: values.allSatisfy(truth))
+            } else {
+                Send.void(cell.objcObject, setter, values.first??.objcObject)
+            }
+        }
     }
 
     /// The bound key of a row's object, transformed as the options say.

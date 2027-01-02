@@ -830,7 +830,10 @@ open class NSApplication: NSResponder {
     @ObjCMethod("effectiveAppearance") func effectiveAppearance() -> NSObject? { appearance ?? NSAppearance.system }
     @ObjCMethod("userInterfaceLayoutDirection") func userInterfaceLayoutDirection() -> Int { 0 }
     @ObjCMethod("isFullKeyboardAccessEnabled") func isFullKeyboardAccessEnabled() -> Bool { false }
-    @ObjCMethod("orderFrontStandardAboutPanel:") func orderFrontStandardAboutPanel(_ sender: NSObject?) {}
+    /// Through the options method, which an app may override.
+    @ObjCMethod("orderFrontStandardAboutPanel:") func orderFrontStandardAboutPanel(_ sender: NSObject?) {
+        Send.void(objcObject, "orderFrontStandardAboutPanelWithOptions:", nil)
+    }
     /// The shared color panel, brought to the front (Interface Builder
     /// swizzles this method, so it must be here).
     @ObjCMethod("orderFrontColorPanel:")
@@ -842,7 +845,7 @@ open class NSApplication: NSResponder {
         guard let cls = Classes.named("NSColorPanel"), let panel = Send.object(cls.pointer, "sharedColorPanel") else { return }
         Send.void(panel, "orderFront:", sender?.objcObject)
     }
-    @ObjCMethod("orderFrontStandardAboutPanelWithOptions:") func orderFrontStandardAboutPanel(options: NSObject?) {}
+    @ObjCMethod("orderFrontStandardAboutPanelWithOptions:") func orderFrontStandardAboutPanel(options: NSObject?) { AboutPanel.show(options: options) }
     @ObjCMethod("setAutomaticCustomizeTouchBarMenuItemEnabled:") func setAutomaticCustomizeTouchBarMenuItemEnabled(_ value: Bool) {}
     @ObjCMethod("registerForRemoteNotifications") func registerForRemoteNotifications() {}
     @ObjCMethod("unregisterForRemoteNotifications") func unregisterForRemoteNotifications() {}
