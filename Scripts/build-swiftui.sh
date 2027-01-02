@@ -42,27 +42,7 @@ if [ ! -f "$dts" ] || [ -n "$(find Darwin/Frameworks/DeveloperToolsSupport -newe
 fi
 
 rm -rf "$work/out"
-builder=Darwin/Scripts/build-swiftui.sh
-case $target in x86_64-apple-macos*)
-    # SwiftUI's package collects files from its own target directory. Stage
-    # just that package and keep its sibling frameworks and cache in place.
-    mkdir -p Darwin/.build
-    stage=$(mktemp -d "${TMPDIR:-/tmp}/perry-swiftui.XXXXXXXX")
-    trap 'rm -rf "$stage"' EXIT
-    ln -s "$root/Darwin/Scripts" "$stage/Scripts"
-    ln -s "$root/Darwin/.build" "$stage/.build"
-    mkdir "$stage/Frameworks"
-    for framework in "$root"/Darwin/Frameworks/*; do
-        [ "${framework##*/}" = SwiftUI ] || ln -s "$framework" "$stage/Frameworks/"
-    done
-    cp -R Darwin/Frameworks/SwiftUI "$stage/Frameworks/"
-    sources=$stage/Frameworks/SwiftUI/Sources/SwiftUI
-    patch -s -d "$sources" -p0 < Overlays/SwiftUI/window-scenes.patch
-    patch -s -d "$sources" -p0 < Overlays/SwiftUI/search-grid.patch
-    cp Overlays/SwiftUI/Sources/*.swift "$sources/Compat/"
-    builder=$stage/Scripts/build-swiftui.sh ;;
-esac
-OVERLAY_PLATFORM=$platform OVERLAY_TARGET=$target "$builder" "$work/out"
+OVERLAY_PLATFORM=$platform OVERLAY_TARGET=$target Darwin/Scripts/build-swiftui.sh "$work/out"
 
 # The libraries alone. SwiftUICore's module interface stays in the build
 # directory: a compile that searches the runtime's frameworks
