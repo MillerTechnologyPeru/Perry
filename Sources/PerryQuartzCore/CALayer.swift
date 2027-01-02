@@ -126,6 +126,10 @@ final class LayerState {
     /// caller asking for each child in turn, as SwiftUI does as it places
     /// them, then gets it at once.
     var sublayersArray: NSObject?
+    /// Compositing's generation when what the layer draws last changed, and
+    /// when where or whether it shows in its superlayer last did.
+    var changedGeneration: UInt = 0
+    var movedGeneration: UInt = 0
     /// The superlayer, which retains this layer; not retained.
     var superlayer: UnsafeMutableRawPointer?
     /// Not retained.
