@@ -147,10 +147,15 @@ if kill -0 "$application" 2>/dev/null; then
     echo "BitPaint did not quit" >&2
     exit 1
 fi
-# BitPaint has a historical void main, so only signal termination is an error
-# after observing the complete window, drawing, reset and quit sequence.
+# BitPaint has a historical void main, so the status it ends with is whatever
+# was left in the return register: any value from 0 to 255. After the complete
+# window, drawing, reset and quit sequence, only a signal is an error, which
+# the shell reports as 128 plus the signal's number, from 1 to 64.
 status=0
 wait "$application" || status=$?
 application=
-[ "$status" -lt 128 ] || { echo "BitPaint ended with status $status" >&2; exit 1; }
+if [ "$status" -gt 128 ] && [ "$status" -le 192 ]; then
+    echo "BitPaint was ended by signal $((status - 128))" >&2
+    exit 1
+fi
 printf '%s\n' 'BitPaint i386 Carbon regression passed'
