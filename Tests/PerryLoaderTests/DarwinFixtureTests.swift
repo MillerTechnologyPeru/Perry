@@ -96,6 +96,45 @@ struct DarwinFixtureTests {
         #expect(size.0 >= 480 && size.0 * 3 == size.1 * 4, "\(scene): \(size), \(frame.path)")
     }
 
+    /// Masked layers that start out of sight, move in and then change must
+    /// end up as those made that way do: each change shows in an image
+    /// drawn before it.
+    @Test("A masked layer shows what changes in it",
+          .enabled(if: DarwinFixtures.built("Prism") && DarwinFixtures.hasDisplay, "needs Prism built and a display"))
+    func maskedLayersShowChanges() throws {
+        let scratch = TestEnvironment.fixtureBuild.appending(path: "prism-frames")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        let frames = try ["masks", "changed-masks"].map { scene -> Data in
+            let frame = scratch.appending(path: "compared-\(scene).png")
+            try? FileManager.default.removeItem(at: frame)
+            let environment = [
+                "PRISM_SCENE": scene, "PRISM_SECONDS": "3",
+                "PERRY_UIKIT_FRAME_DUMP": frame.path, "PERRY_UIKIT_FRAME_DUMP_INTERVAL": "0",
+                "PERRY_UIKIT_SCREEN": "480x360@1",
+            ]
+            let result = try runPerry([DarwinFixtures.app("Prism").path], environment: environment)
+            #expect(result.status == 0, "\(scene): \(result.stderr)")
+            return try Data(contentsOf: frame)
+        }
+        #expect(frames[0] == frames[1], "frames differ, in \(scratch.path)")
+    }
+
+    /// Moving masked layers, as a scroll view does, must not draw them again.
+    @Test("A masked layer that only moves is drawn once",
+          .enabled(if: DarwinFixtures.built("Prism") && DarwinFixtures.hasDisplay, "needs Prism built and a display"))
+    func movedMaskedLayersAreKept() throws {
+        let environment = [
+            "PRISM_SCENE": "scrolled-masks", "PRISM_SECONDS": "4", "PERRY_UIKIT_FPS": "1", "PERRY_UIKIT_SCREEN": "480x360@1",
+        ]
+        let result = try runPerry([DarwinFixtures.app("Prism").path], environment: environment)
+        #expect(result.status == 0, "\(result.stderr)")
+        let counts = result.stderr.split(separator: "\n").filter { $0.contains(" fps ") }
+            .compactMap { $0.components(separatedBy: "  masked ").last.flatMap { Int($0) } }
+        #expect(!counts.isEmpty, "\(result.stderr)")
+        // Five masked layers, and once more should the window change scale.
+        #expect(counts.reduce(0, +) <= 10, "\(counts)")
+    }
+
     /// Prism's GL frames must composite the same whether they are shared
     /// with the compositor as GPU buffers or read back as pixels
     /// (PERRY_UIKIT_ZERO_COPY=0): the same way up and the same colors.

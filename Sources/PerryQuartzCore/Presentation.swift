@@ -286,9 +286,11 @@ enum Presentation {
                 }
                 stopped(entry.animation, on: CALayer.wrap(layerObject), finished: true)
             }
+            if !finished.isEmpty { Compositing.changed(CALayer.wrap(layerObject)) }
         }
         layers.removeAll { CALayer.state(of: $0).animations.isEmpty }
-        Compositing.changed()
+        // No layer changed but those marked above.
+        Compositing.notify()
         guard next.isFinite else {
             settleAt = nil
             return
@@ -377,13 +379,53 @@ enum Compositing {
     nonisolated(unsafe) static var dirty = true
     nonisolated(unsafe) static var handler: (@convention(c) () -> Void)?
     nonisolated(unsafe) private static var pending = false
-    /// Bumped by each change to any layer: what was drawn at the same
-    /// generation still shows the same thing.
+    /// Bumped by each change to any layer. A layer keeps the generation of
+    /// its own last change, so what was drawn of it and its sublayers at a
+    /// later one still shows the same thing.
     nonisolated(unsafe) static var generation: UInt = 0
+    /// The generation of the last change that isn't known to be one layer's.
+    nonisolated(unsafe) static var unattributed: UInt = 0
 
+    /// Something changed, which may show in any layer.
     static func changed() {
-        dirty = true
         generation &+= 1
+        unattributed = generation
+        notify()
+    }
+
+    /// What `layer` draws has changed.
+    static func changed(_ layer: CALayer) {
+        generation &+= 1
+        layer.state.changedGeneration = generation
+        notify()
+    }
+
+    /// Where `layer` shows in its superlayer, or whether it does, has
+    /// changed: it still draws the same, as when a scroll view moves it.
+    static func moved(_ layer: CALayer) {
+        generation &+= 1
+        layer.state.movedGeneration = generation
+        notify()
+    }
+
+    /// The generation of the last change to what `layer` and its sublayers
+    /// draw, within the layer.
+    static func lastChange(in layer: CALayer) -> UInt {
+        let state = layer.state
+        // Pixels written in place, and a delegate that is asked whether its
+        // drawing has changed, aren't told of: any change may be theirs.
+        if let contents = state.contents, SurfaceContents.seed(of: contents) != nil { return generation }
+        if let delegate = state.delegate, ActionKeys.responds(delegate, ActionKeys.contentChanged) { return generation }
+        var last = max(state.changedGeneration, unattributed)
+        func include(_ inner: CALayer) { last = max(last, inner.state.movedGeneration, lastChange(in: inner)) }
+        if let mask = state.mask { include(mask) }
+        state.sublayers.forEach(include)
+        return last
+    }
+
+    /// Has a frame drawn.
+    static func notify() {
+        dirty = true
         guard let handler, !pending else { return }
         pending = true
         Dispatch.onMain {

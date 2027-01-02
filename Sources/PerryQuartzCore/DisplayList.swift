@@ -106,6 +106,13 @@ final class DisplayListCompositor {
         var lineCap, lineJoin: String
     }
 
+    /// What a flattened layer's image depends on besides the layers in it.
+    private struct Flattening: Equatable {
+        var extent: CGRect
+        var scale: CGFloat
+        var flipped: Bool
+    }
+
     private struct Entry {
         let image: ImageSource
         /// Counts the times the layer's image was drawn again.
@@ -113,8 +120,9 @@ final class DisplayListCompositor {
         /// Nil for a flattened layer's.
         let signature: Signature?
         var used: Bool
-        /// A flattened layer's: its size and the generation it was drawn at.
-        var flattened: (size: CGSize, generation: UInt)? = nil
+        /// A flattened layer's: what it was drawn with, and the generation
+        /// it was drawn at.
+        var flattened: (drawing: Flattening, generation: UInt)? = nil
     }
 
     private var images: [Key: Entry] = [:]
@@ -124,6 +132,10 @@ final class DisplayListCompositor {
     private var surfaces: [Key: (surface: ExternalSurface, generation: Int, used: Bool)] = [:]
 
     private var versions = 0
+
+    /// What of the screen the layer being built can show in, in points: the
+    /// frame, within the superlayers that clip.
+    private var visible = CGRect.zero
 
     private init(renderer: UnsafeMutableRawPointer, scale: CGFloat) {
         (self.renderer, self.scale) = (renderer, scale)
@@ -148,6 +160,7 @@ final class DisplayListCompositor {
         for key in images.keys { images[key]?.used = false }
         for key in surfaces.keys { surfaces[key]?.used = false }
         var items: [DisplayList.Item] = []
+        visible = CGRect(origin: .zero, size: size)
         for root in roots {
             let (state, _) = Presentation.presented(root)
             var toScreen = state.toSuperlayer(within: nil)
@@ -205,11 +218,17 @@ final class DisplayListCompositor {
         let roundedClip = state.mask == nil && state.masksToBounds && state.cornerRadius > 0 && Self.isUniform(toScreen)
             && !Self.hasBackdrop(under: state)
         // A masked layer, or another clipping to rounded corners, and its
-        // sublayers are one image, drawn again when anything changes.
+        // sublayers are one image, drawn again when anything in it changes.
         if !roundedClip, state.mask != nil || (state.masksToBounds && state.cornerRadius > 0) {
+            let extent = state.mask != nil ? CALayer.maskedExtent(of: state, flipped: flipped) : state.bounds
+            // One scrolled out of sight isn't drawn until it shows; an image
+            // it has is kept for when it comes back.
+            guard Self.overlaps(toScreen.apply(extent), visible) else {
+                images[Key(layer: layer.objcObject, part: .content)]?.used = true
+                return
+            }
             addNestedBackdrops(in: state, toScreen: toScreen, alpha: alpha, flipped: flipped, into: &items)
-            if let entry = flattened(layer, state: state, shape: shape, toScreen: toScreen, flipped: flipped) {
-                let extent = state.mask != nil ? CALayer.maskedExtent(of: state, flipped: flipped) : state.bounds
+            if let entry = flattened(layer, state: state, shape: shape, extent: extent, toScreen: toScreen, flipped: flipped) {
                 add(entry, of: layer, part: .content, extent: extent, toScreen: toScreen, alpha: alpha, into: &items)
             }
             return
@@ -261,6 +280,9 @@ final class DisplayListCompositor {
             addFill(frame, with: background, of: layer, alpha: alpha, into: &items)
         }
         var inner: [DisplayList.Item] = []
+        let outside = visible
+        if state.masksToBounds { visible = Self.overlaps(frame, visible) ? visible.intersection(frame) : .zero }
+        defer { visible = outside }
         for sublayer in CALayer.orderedSublayers(of: state) {
             let presented = Presentation.state(of: sublayer)
             build(sublayer, toScreen: presented.displayTransform(within: state, parentFlipped: flipped).concatenating(toScreen),
@@ -280,6 +302,11 @@ final class DisplayListCompositor {
         if state.borderWidth > 0, state.borderColor != nil, let entry = image(of: layer, state: state, shape: nil, border: true, extent: state.bounds) {
             add(entry, of: layer, part: .border, extent: state.bounds, toScreen: toScreen, alpha: alpha, into: &items)
         }
+    }
+
+    /// Whether two boxes share any area. One that isn't a number is taken to.
+    private static func overlaps(_ one: CGRect, _ other: CGRect) -> Bool {
+        !(one.maxX <= other.minX || one.minX >= other.maxX || one.maxY <= other.minY || one.minY >= other.maxY)
     }
 
     // MARK: Items
@@ -439,13 +466,20 @@ final class DisplayListCompositor {
         let radius = Double(max(state.shadowRadius, 0) * toScreen.a)
         let offset = Foundation.CGSize(width: Double(state.shadowOffset.width * toScreen.a), height: Double(state.shadowOffset.height * toScreen.a))
         let spread = radius * 3 + 1
-        let frame = extent.union(extent.offsetBy(dx: offset.width, dy: offset.height)).insetBy(dx: -spread, dy: -spread)
+        // The engine draws the shadow again when its outline or size differ at
+        // all, as they would in the last digits wherever a scroll moves it:
+        // both are kept to a 64th of a point.
+        func steady(_ value: Double) -> Double { (value * 64).rounded() / 64 }
+        let whole = extent.union(extent.offsetBy(dx: offset.width, dy: offset.height)).insetBy(dx: -spread, dy: -spread)
+        let frame = Foundation.CGRect(x: whole.minX, y: whole.minY, width: steady(whole.width), height: steady(whole.height))
         guard frame.width * Double(scale) <= 4096, frame.height * Double(scale) <= 4096 else { return }
         let outline = Path { path in
             for box in boxes {
                 let corner = min(box.radius, Double(min(box.rect.width, box.rect.height)) / 2)
-                path.addRoundedRect(in: box.rect.offsetBy(dx: -frame.minX, dy: -frame.minY),
-                                    cornerSize: Foundation.CGSize(width: corner, height: corner), style: .circular)
+                let rect = Foundation.CGRect(x: steady(box.rect.minX - frame.minX), y: steady(box.rect.minY - frame.minY),
+                                             width: steady(box.rect.width), height: steady(box.rect.height))
+                path.addRoundedRect(in: rect, cornerSize: Foundation.CGSize(width: steady(corner), height: steady(corner)),
+                                    style: .circular)
             }
         }
         let silhouette = DrawingContent(operations: [
@@ -621,25 +655,26 @@ final class DisplayListCompositor {
     }
 
     /// A layer and its sublayers as one image, within its mask or its
-    /// rounded corners.
-    private func flattened(_ layer: CALayer, state: LayerState, shape: ShapeLayerState?, toScreen: CGAffineTransform, flipped: Bool) -> Entry? {
+    /// rounded corners. What shows is the `extent`: the layer's bounds, or
+    /// where its mask lets content through when that reaches beyond them.
+    private func flattened(_ layer: CALayer, state: LayerState, shape: ShapeLayerState?, extent: CGRect,
+                           toScreen: CGAffineTransform, flipped: Bool) -> Entry? {
         let key = Key(layer: layer.objcObject, part: .content)
-        // What shows is the layer's bounds, or where its mask lets content
-        // through when that reaches beyond them.
-        let extent = state.mask != nil ? CALayer.maskedExtent(of: state, flipped: flipped) : state.bounds
-        // Nothing has changed since it was drawn, and nothing in it moves
-        // without changing: what was drawn still shows.
-        if let entry = images[key], let flattened = entry.flattened, flattened.size == extent.size,
-           flattened.generation == Compositing.generation, !Compositor.isAnimating(layer) {
+        // Drawn at the resolution it shows at: a layer scaled down on the
+        // display needs only the pixels it takes up, not its own size's.
+        let shown = (toScreen.a * toScreen.d - toScreen.b * toScreen.c).magnitude.squareRoot()
+        let renderScale = scale * min(1, shown.isFinite ? max(shown, 0.05) : 1)
+        let drawing = Flattening(extent: extent, scale: renderScale, flipped: flipped)
+        // Nothing in it has changed since it was drawn, and nothing in it
+        // moves without changing: what was drawn still shows.
+        if let entry = images[key], let flattened = entry.flattened, flattened.drawing == drawing,
+           Compositing.lastChange(in: layer) <= flattened.generation, !Compositor.isAnimating(layer) {
             images[key]?.used = true
             return entry
         }
         let generation = Compositing.generation
         images[key] = nil
-        // Drawn at the resolution it shows at: a layer scaled down on the
-        // display needs only the pixels it takes up, not its own size's.
-        let shown = (toScreen.a * toScreen.d - toScreen.b * toScreen.c).magnitude.squareRoot()
-        let renderScale = scale * min(1, shown.isFinite ? max(shown, 0.05) : 1)
+        FrameRate.flattened += 1
         let pixels = (extent.width * renderScale, extent.height * renderScale)
         guard pixels.0.isFinite, pixels.1.isFinite, pixels.0 < 1_048_576, pixels.1 < 1_048_576,
               pixels.0 * pixels.1 <= DisplayListCompositor.maximumImagePixels else { return nil }
@@ -652,7 +687,7 @@ final class DisplayListCompositor {
            let image = CG.withPixels(of: masked.object, { pixels, bytesPerRow -> ImageSource? in
                bytesPerRow >= width * 4 ? makeImage(width: width, height: height, pixels: pixels, pitch: bytesPerRow) : nil
            }) {
-            let entry = Entry(image: image, version: nextVersion(), signature: nil, used: true, flattened: (extent.size, generation))
+            let entry = Entry(image: image, version: nextVersion(), signature: nil, used: true, flattened: (drawing, generation))
             images[key] = entry
             return entry
         }
@@ -667,7 +702,7 @@ final class DisplayListCompositor {
         }
         guard let data = CG.bitmapContextGetData(context),
               let image = makeImage(width: width, height: height, pixels: data, pitch: width * 4) else { return nil }
-        let entry = Entry(image: image, version: nextVersion(), signature: nil, used: true, flattened: (extent.size, generation))
+        let entry = Entry(image: image, version: nextVersion(), signature: nil, used: true, flattened: (drawing, generation))
         images[key] = entry
         return entry
     }
