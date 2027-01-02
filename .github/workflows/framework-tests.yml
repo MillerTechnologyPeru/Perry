@@ -45,10 +45,10 @@ jobs:
     env:
       FRAMEWORKS: >-
         Symbols Accessibility UserNotifications CoreLocation UniformTypeIdentifiers
-        AdSupport AppSupport AppTrackingTransparency BackgroundAssets CallKit CloudKit
-        CoreMotion CoreRoutine CoreTelephony DeviceCheck GeoServices IntlPreferences
-        LaunchServices LocalAuthentication MediaRemote MetricKit NetAppsUtilities OSLog
-        PushKit WatchConnectivity _LocationEssentials iPod
+        AdSupport AppSupport AppTrackingTransparency BackgroundAssets CoreMotion
+        CoreRoutine CoreTelephony DeviceCheck GeoServices IntlPreferences LaunchServices
+        LocalAuthentication MediaRemote MetricKit NetAppsUtilities OSLog PushKit
+        WatchConnectivity _LocationEssentials iPod
     steps:
       - name: Check out
         uses: actions/checkout@v7
