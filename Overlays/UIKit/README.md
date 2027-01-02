@@ -18,13 +18,20 @@ the Swift API newer SDKs keep in the framework itself:
 - the newer API (the other sources, once `Darwin/UIKitAdditions`): trait
   changes and definitions, button, list, cell and content configurations,
   diffable data sources and snapshots, layout regions, view shapes,
-  attribute scopes, menu elements and the numeric raw values' arithmetic.
+  attribute scopes, menu elements, environment keys bridged to traits
+  (`TraitBridging.swift`), renaming from the navigation bar
+  (`NavigationRename.swift`) and the numeric raw values' arithmetic.
 
 It is compiled as the module `UIKit` over the SDK's Objective-C headers,
 for iOS and for Mac Catalyst:
 
     Scripts/build-overlay.sh UIKit <runtime directory>
     PERRY_OVERLAY_PLATFORM=macosx PERRY_OVERLAY_TARGET=x86_64-apple-ios18.0-macabi Scripts/build-overlay.sh UIKit <runtime directory>
+
+Bridged keys are `SwiftUICore`'s environment keys, which the SDK lets
+nobody import by that name: `SDKInterfaces` lists it, and
+`Scripts/build-overlay.sh` reads it from copies that allow it. The overlay
+links it weakly (`swiftc-flags`), so an app without SwiftUI needs none.
 
 `include/` declares the SPI the Swift API calls that UIKit's public headers
 don't (`_UIKitPrivate`).
