@@ -98,10 +98,12 @@ struct AIRText {
     // MARK: Linking
 
     mutating func link(_ text: String) throws -> String {
-        var out: [String] = []
+        var out: [Substring] = []
         tables = Array(repeating: [], count: entries.count)
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.hasPrefix("@" + SourceRewriter.table) {
+        let table = "@" + SourceRewriter.table
+        // At once, as a string made of each line takes longer than clang does.
+        for line in Self.lines(text.replacingAll(" spir_func", "")) {
+            if line.hasPrefix(table) {
                 let tokens = Self.tokenize(line)
                 guard let number = Int(tokens[0].dropFirst(1 + SourceRewriter.table.count)), number < entries.count,
                       let start = tokens.firstIndex(of: "constant"), tokens[start + 1] == "[" else { continue }
@@ -109,17 +111,17 @@ struct AIRText {
                 tables[number] = tokens[(start + 6)...].split(separator: "i32").compactMap { $0.first.flatMap { Int($0) } }
                 continue
             }
-            var line = String(line).replacingAll(" spir_func", "")
             if line.hasPrefix("define ") {
-                line = Self.inlined(line)
+                out.append(Self.inlined(String(line))[...])
             } else if line.hasPrefix("attributes ") {
-                line = line.replacingAll(" noinline", "").replacingAll(" optnone", "")
+                out.append(String(line).replacingAll(" noinline", "").replacingAll(" optnone", "")[...])
+            } else {
+                out.append(line)
             }
-            out.append(line)
         }
         for number in entries.indices {
             guard !tables[number].isEmpty else { throw ShaderSourceError(message: "\(entries[number].name) has no table") }
-            out.append(try wrapper(number))
+            out.append(try wrapper(number)[...])
         }
         return out.joined(separator: "\n")
     }
@@ -209,19 +211,30 @@ struct AIRText {
 
     // MARK: Tokens of assembly
 
+    /// Bytes are compared, as finding the characters takes far longer.
+    private static func lines(_ text: String) -> [Substring] {
+        text.utf8.split(separator: 10, omittingEmptySubsequences: false).map { Substring($0) }
+    }
+
+    private static let marks: [Bool] = {
+        var marks = [Bool](repeating: false, count: 256)
+        for mark in "()[]{}<>,=*".utf8 { marks[Int(mark)] = true }
+        return marks
+    }()
+
     static func tokenize(_ line: some StringProtocol) -> [String] {
         let bytes = Array(line.utf8)
         var out: [String] = [], at = 0
-        let marks = Set("()[]{}<>,=*".utf8)
+        let marks = Self.marks
         while at < bytes.count {
             let c = bytes[at]
             if c == 32 || c == 9 { at += 1; continue }
             if c == 59 { break }
             let start = at
-            if marks.contains(c) {
+            if marks[Int(c)] {
                 at += 1
             } else {
-                while at < bytes.count, bytes[at] != 32, !marks.contains(bytes[at]) {
+                while at < bytes.count, bytes[at] != 32, !marks[Int(bytes[at])] {
                     if bytes[at] == 34 {
                         at += 1
                         while at < bytes.count, bytes[at] != 34 { at += 1 }
@@ -310,7 +323,7 @@ struct AIRText {
 
     /// A module for each entry point, as a library holds them apart.
     func finish(_ text: String) throws -> [String] {
-        let lines = text.split(separator: "\n")
+        let lines = Self.lines(text)
         var globals: [String: Global] = [:], order: [String] = [], types: [String] = []
         for line in lines where line.hasPrefix("@") || line.hasPrefix("%") {
             if line.hasPrefix("%") { types.append(String(line)); continue }

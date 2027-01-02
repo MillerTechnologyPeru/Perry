@@ -118,13 +118,22 @@ public enum ShaderCompiler {
         }
         func text(_ path: String) throws(Failure) -> String { String(decoding: try read(path), as: UTF8.self) }
         let log = path("log")
-        func run(_ arguments: [String]) throws(Failure) {
-            let status = spawn(clang, arguments, log: log)
-            guard status == 0 else {
-                let message = (try? text(log)) ?? ""
-                throw status < 0 ? .environment("cannot run \(clang)") : .source(message.replacingAll(directory + "/", ""))
-            }
+        func check(_ status: Int32, log: String) throws(Failure) {
+            guard status != 0 else { return }
+            let message = (try? text(log)) ?? ""
+            throw status < 0 ? .environment("cannot run \(clang)") : .source(message.replacingAll(directory + "/", ""))
         }
+        // Starting clang takes longer than what each step has it do, so those
+        // the steps need are started at once, and read their input when the
+        // step before has made it.
+        var waiting: [ClangProcess] = []
+        defer { for process in waiting { process.cancel() } }
+        func start(_ arguments: [String], _ output: String) -> ClangProcess {
+            let process = ClangProcess(clang, arguments + ["-", "-o", path(output)], output: directory + "/" + output, log: path(output + ".log"))
+            waiting.append(process)
+            return process
+        }
+        func finish(_ process: ClangProcess, _ input: String) throws(Failure) { try check(process.finish(input), log: process.log) }
         func own<T>(_ body: () throws -> T) throws(Failure) -> T {
             do { return try body() } catch { throw .source((error as? ShaderSourceError)?.message ?? "\(error)") }
         }
@@ -132,50 +141,52 @@ public enum ShaderCompiler {
         mkdir(directory + "/simd", 0o700)
         for header in headers { _ = try write(header, "") }
         let macros = options.macros.map { "#define \($0.name) \($0.value)\n" }.joined()
-        let program = try write("program_source", source), prefix = try write("macros.h", MetalHeader.macros + macros)
-        let expanded = path("expanded")
+        let prefix = try write("macros.h", MetalHeader.macros)
         // The language's own macros, not those of the machine Perry is on.
         let target = ["-target", "spir64-unknown-unknown", "-w"]
-        try run(target + ["-E", "-P", "-x", "c++", "-std=c++14", "-undef", "-nostdinc", "-I", directory, "-include", prefix, program, "-o", expanded])
-        let preprocessed = MetalHeader.structures + (try text(expanded))
-        let rewriter = try own { try SourceRewriter(preprocessed, constants: options.constants) }
-        guard !rewriter.entries.isEmpty else { throw .source("the source has no vertex, fragment or kernel function") }
-
-        let assembly = path("program.ll")
         let math = options.fastMath ? ["-ffast-math"] : ["-ffp-contract=off"]
         let language = target + math + ["-std=c++17", "-fdeclspec", "-ffreestanding", "-nostdinc", "-fno-exceptions", "-fno-rtti",
                                         "-fno-threadsafe-statics", "-fno-builtin", "-O1"]
         let lower = ["-x", "c++", "-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm"]
+        // Vector combining takes a load of a few lanes apart again, on what it
+        // costs a CPU: each is then an access of its own to the GPU.
+        let optimize = ["-x", "ir", "-O1", "-fno-vectorize", "-fno-slp-vectorize", "-mllvm", "-disable-vector-combine", "-S", "-emit-llvm"]
+        let assemble = ["-x", "ir", "-O0", "-Xclang", "-disable-llvm-passes", "-c", "-emit-llvm"]
+
+        let preprocessor = start(target + ["-E", "-P", "-x", "c++", "-std=c++14", "-undef", "-nostdinc", "-I", directory, "-include", prefix], "expanded")
         let header = MetalHeader.text(fastMath: options.fastMath)
         let precompiled = cache.flatMap { precompiledHeader(header, language, clang: clang, in: $0, log: log) }
-        var done = false
-        if let precompiled {
-            let short = try write("program.cpp", rewriter.output)
-            done = spawn(clang, language + ["-include-pch", precompiled] + lower + [short, "-o", assembly], log: log) == 0
-        }
-        if !done {
+        let compiler = precompiled.map { start(language + ["-include-pch", $0] + lower, "program.ll") }
+        let optimizer = start(target + optimize, "optimized.ll")
+        var assemblers = [start(target + assemble, "finished0.bc")]
+
+        // Errors are to have the name and lines of the app's source.
+        try finish(preprocessor, macros + "#line 1 \"program_source\"\n" + source)
+        let preprocessed = MetalHeader.structures + (try text(preprocessor.output))
+        let rewriter = try own { try SourceRewriter(preprocessed, constants: options.constants) }
+        guard !rewriter.entries.isEmpty else { throw .source("the source has no vertex, fragment or kernel function") }
+
+        var assembly = directory + "/program.ll"
+        if compiler == nil || compiler?.finish(rewriter.output) != 0 {
             // The source's error, which this reports, or the precompiled
             // header's, which is then not to be used again.
-            let cpp = try write("program.cpp", header + rewriter.output)
-            try run(language + lower + [cpp, "-o", assembly])
+            let whole = start(language + lower, "whole.ll")
+            try finish(whole, header + rewriter.output)
             if let precompiled { unlink(precompiled) }
+            assembly = whole.output
         }
         var air = AIRText(entries: rewriter.entries, structures: rewriter.structureFields)
         let unlinked = try text(assembly)
-        let linked = try write("linked.ll", try own { try air.link(unlinked) })
-        let optimized = path("optimized.ll")
-        // Vector combining takes a load of a few lanes apart again, on what it
-        // costs a CPU: each is then an access of its own to the GPU.
-        try run(target + ["-x", "ir", "-O1", "-fno-vectorize", "-fno-slp-vectorize", "-mllvm", "-disable-vector-combine",
-                          "-S", "-emit-llvm", linked, "-o", optimized])
-        let single = try text(optimized)
+        try finish(optimizer, try own { try air.link(unlinked) })
+        let single = try text(optimizer.output)
         let modules = try own { try air.finish(single) }
         var functions: [(entry: ShaderEntry, bitcode: [UInt8])] = []
         for (number, module) in modules.enumerated() {
-            // Without a name, clang writes the file's, which is of this run only.
-            let finished = try write("finished\(number).ll", "source_filename = \"program_source\"\n" + module), bitcode = path("finished\(number).bc")
-            try run(target + ["-x", "ir", "-O0", "-Xclang", "-disable-llvm-passes", "-c", "-emit-llvm", finished, "-o", bitcode])
-            functions.append((rewriter.entries[number], try read(bitcode)))
+            // The one after this starts while this works.
+            if number + 1 < modules.count { assemblers.append(start(target + assemble, "finished\(number + 1).bc")) }
+            // Without a name, clang writes the file's.
+            try finish(assemblers[number], "source_filename = \"program_source\"\n" + module)
+            functions.append((rewriter.entries[number], try read(assemblers[number].output)))
         }
         return LibraryWriter.library(functions)
     }
@@ -216,6 +227,13 @@ public enum ShaderCompiler {
 
     /// Runs a program with its output in `log`; its status, or -1.
     private static func spawn(_ program: String, _ arguments: [String], log: String) -> Int32 {
+        guard let child = launch(program, arguments, input: nil, log: log) else { return -1 }
+        return wait(child)
+    }
+
+    /// Starts a program that reads `input`, or nothing, with what it prints
+    /// in `log`.
+    fileprivate static func launch(_ program: String, _ arguments: [String], input: Int32?, log: String) -> pid_t? {
         #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t?
         #else
@@ -223,7 +241,11 @@ public enum ShaderCompiler {
         #endif
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        if let input {
+            posix_spawn_file_actions_adddup2(&actions, input, 0)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        }
         posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
         posix_spawn_file_actions_adddup2(&actions, 1, 2)
         var argv: [UnsafeMutablePointer<CChar>?] = ([program] + arguments).map { strdup($0) }
@@ -233,7 +255,11 @@ public enum ShaderCompiler {
         var environment: [UnsafeMutablePointer<CChar>?] = [strdup("PATH=" + path), strdup("LC_ALL=C"), nil]
         defer { for pointer in argv + environment { free(pointer) } }
         var child: pid_t = 0
-        guard posix_spawn(&child, program, &actions, nil, &argv, &environment) == 0 else { return -1 }
+        guard posix_spawn(&child, program, &actions, nil, &argv, &environment) == 0 else { return nil }
+        return child
+    }
+
+    fileprivate static func wait(_ child: pid_t) -> Int32 {
         var status: Int32 = 0
         while waitpid(child, &status, 0) < 0 {
             // The app may collect its children itself; what the program
@@ -241,5 +267,70 @@ public enum ShaderCompiler {
             if errno != EINTR { return errno == ECHILD ? 0 : -1 }
         }
         return status & 0x7f == 0 ? status >> 8 & 0xff : -1
+    }
+}
+
+/// A clang that has been started and waits for its input.
+private final class ClangProcess {
+    let output: String, log: String
+    private var child: pid_t?
+    /// This end of its standard input: a socket, as writing to a pipe whose
+    /// reader is gone would end the app with SIGPIPE.
+    private var input: Int32 = -1
+
+    init(_ clang: String, _ arguments: [String], output: String, log: String) {
+        (self.output, self.log) = (output, log)
+        var ends: [Int32] = [-1, -1]
+        // No other program the app starts meanwhile may hold this end open:
+        // clang would wait for more.
+        #if canImport(Darwin)
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { return }
+        var on: Int32 = 1
+        setsockopt(ends[0], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        for end in ends { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+        #else
+        guard socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue), 0, &ends) == 0 else { return }
+        #endif
+        child = ShaderCompiler.launch(clang, arguments, input: ends[1], log: log)
+        close(ends[1])
+        input = ends[0]
+    }
+
+    /// Gives it the input and waits for it to end: its status, or -1.
+    func finish(_ text: String) -> Int32 {
+        guard let child else { return -1 }
+        var text = text
+        text.withUTF8 { bytes in
+            #if canImport(Darwin)
+            let flags: Int32 = 0
+            #else
+            let flags = Int32(MSG_NOSIGNAL)
+            #endif
+            var sent = 0
+            while sent < bytes.count {
+                let count = send(input, bytes.baseAddress! + sent, bytes.count - sent, flags)
+                // One that ended without reading it all has an error to report.
+                if count < 0, errno != EINTR { break }
+                sent += max(count, 0)
+            }
+        }
+        self.child = nil
+        closeInput()
+        return ShaderCompiler.wait(child)
+    }
+
+    /// Ends one that turned out not to be needed.
+    func cancel() {
+        if let child {
+            kill(child, SIGKILL)
+            _ = ShaderCompiler.wait(child)
+            self.child = nil
+        }
+        closeInput()
+    }
+
+    private func closeInput() {
+        if input >= 0 { close(input) }
+        input = -1
     }
 }

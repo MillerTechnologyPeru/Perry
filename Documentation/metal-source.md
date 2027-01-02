@@ -18,6 +18,10 @@ linked into Perry, and nothing of clang is part of it.
 | Finish | `AIRText.finish` | address spaces, AIR's operations and conversions, and the metadata that says what each argument is |
 | Assemble | clang | bitcode, one module an entry point, which `LibraryWriter` puts in a `.metallib` |
 
+Starting clang takes longer than some of these steps, so all four are started
+at once. Each waits for its input, which it reads from a socket when the step
+before has made it.
+
 A vector made of neighbouring elements of an array, as Unity's shaders read
 every structured buffer, becomes one load of them. Each load is an access of
 its own to the GPU, with its own bounds check.
