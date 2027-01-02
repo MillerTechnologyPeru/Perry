@@ -68,6 +68,19 @@ func providerDidStart(_ info: perry_startup_info) {
     if let globalBlockClass = Runtime.globalBlockClass {
         StoreErrors.registerProvider(globalBlockClass: globalBlockClass)
     }
+    adoptFetchRequestResult()
+}
+
+/// What a fetch request can return conforms to NSFetchRequestResult: Swift
+/// casts an entity's class to it when it makes an NSFetchRequest<Entity>.
+private func adoptFetchRequestResult() {
+    let name = "NSFetchRequestResult"
+    if ObjCRuntime.protocolObject(name) == nil {
+        ObjCRuntime.defineProtocol(named: name, adopting: ["NSObject"], methods: [])
+    }
+    for result in ["NSManagedObject", "NSManagedObjectID", "NSDictionary", "NSNumber"] {
+        if let result = Classes.named(result) { ObjCRuntime.addProtocol(named: name, to: result) }
+    }
 }
 
 /// Reports a fatal error the way Core Data's exceptions read, and aborts.
