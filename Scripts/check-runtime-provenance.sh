@@ -13,7 +13,8 @@
 # Usage: Scripts/check-runtime-provenance.sh [--report] <runtime directory> [platform:version...]
 #   default targets: ios:18.0 macos:15.0 maccatalyst:18.0
 #   --report: list mismatches and exit 0 for inspection
-#   --swiftui <arch>: require all shipped SwiftUI variants for the architecture
+#   --swiftui <arch>: require all shipped SwiftUI variants for the architecture,
+#     each with the SwiftUICore it re-exports
 # Exits 1 when it lists any.
 set -eu
 report=0
@@ -133,7 +134,7 @@ for root, dirs, files in os.walk(directory):
                          or (name, platform, minos) in FOUNDATIONS)
                 if platform.endswith("simulator") or not known:
                     reasons.append("%s: %s %s" % (arch, platform, minos))
-        if name.endswith("/SwiftUI.framework/SwiftUI"):
+        if name.endswith(("/SwiftUI.framework/SwiftUI", "/SwiftUICore.framework/SwiftUICore")):
             swiftui[name] = variants
         if reasons:
             problems.append((name, ", ".join(reasons)))
@@ -143,9 +144,11 @@ if architecture:
     if architecture == "arm64":
         expected["ios"] = "18.0"
     for platform, minimum in expected.items():
-        name = "platforms/%s/SwiftUI.framework/SwiftUI" % platform
-        if swiftui.get(name) != [(architecture, platform, minimum)]:
-            problems.append((name, "expected a %s %s %s binary" % (architecture, platform, minimum)))
+        # SwiftUI re-exports SwiftUICore, which has most of its symbols.
+        for library in ("SwiftUI", "SwiftUICore"):
+            name = "platforms/%s/%s.framework/%s" % (platform, library, library)
+            if swiftui.get(name) != [(architecture, platform, minimum)]:
+                problems.append((name, "expected a %s %s %s binary" % (architecture, platform, minimum)))
 
 for name, reason in problems:
     print("%s: %s" % (name, reason))
