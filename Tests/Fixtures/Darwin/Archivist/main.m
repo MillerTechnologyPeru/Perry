@@ -1,9 +1,9 @@
 // Property lists (XML, binary and OpenStep, reading, writing and
 // validation) and keyed archives (a graph of an app's NSSecureCoding class
 // with a cycle, collections and Foundation values; secure decoding; an
-// archiver with its own keys in XML; date components with their calendar
-// and time zone). Archives are printed as XML property lists, so their
-// structure is compared exactly.
+// archiver with its own keys in XML; values that are freed as soon as they
+// are encoded; date components with their calendar and time zone). Archives
+// are printed as XML property lists, so their structure is compared exactly.
 
 #import <Foundation/Foundation.h>
 #include <stdio.h>
@@ -218,6 +218,82 @@ static void foreignClasses(void) {
          [author isKindOfClass:NSString.class], unarchiver.error]);
 }
 
+enum { TemporaryCount = 64 };
+
+// A value made anew at each call: two of a class, then two of the next.
+static id temporary(int index) {
+    switch ((index / 2) % 5) {
+        case 0: return [[NSString alloc] initWithFormat:@"a string made for key %d and freed after it", index];
+        case 1: return [[NSDate alloc] initWithTimeIntervalSinceReferenceDate:700000000.25 + index];
+        case 2: return [[NSNumber alloc] initWithLongLong:0x7000000000000000LL + index];
+        case 3: {
+            uint8_t bytes[12];
+            for (int offset = 0; offset < 12; offset++) bytes[offset] = (uint8_t)(index * 7 + offset);
+            return [[NSData alloc] initWithBytes:bytes length:sizeof(bytes)];
+        }
+        default: return [[NSMutableString alloc] initWithFormat:@"a mutable string made for key %d", index];
+    }
+}
+
+static NSString *shown(id value) {
+    if ([value isKindOfClass:NSString.class]) return [NSString stringWithFormat:@"string \"%@\"", value];
+    if ([value isKindOfClass:NSDate.class]) return [NSString stringWithFormat:@"date %.2f", [value timeIntervalSinceReferenceDate]];
+    if ([value isKindOfClass:NSNumber.class]) return [NSString stringWithFormat:@"number %lld", [value longLongValue]];
+    if ([value isKindOfClass:NSData.class]) {
+        NSMutableString *hex = [NSMutableString stringWithString:@"data "];
+        const uint8_t *bytes = [value bytes];
+        for (NSUInteger offset = 0; offset < [value length]; offset++) [hex appendFormat:@"%02x", bytes[offset]];
+        return hex;
+    }
+    return value == nil ? @"nothing" : @"another class";
+}
+
+// An object whose values exist only while each is encoded: the next one is
+// made when the last is already freed, and can have its address.
+@interface Passing : NSObject <NSCoding>
+@property (strong) NSArray *values;
+@end
+
+@implementation Passing
+- (void)encodeWithCoder:(NSCoder *)coder {
+    for (int index = 0; index < TemporaryCount; index++) {
+        @autoreleasepool {
+            id value = temporary(index);
+            [coder encodeObject:value forKey:[NSString stringWithFormat:@"value%d", index]];
+        }
+    }
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [super init])) {
+        NSMutableArray *values = [NSMutableArray array];
+        for (int index = 0; index < TemporaryCount; index++) {
+            [values addObject:[coder decodeObjectForKey:[NSString stringWithFormat:@"value%d", index]] ?: NSNull.null];
+        }
+        _values = values;
+    }
+    return self;
+}
+@end
+
+// Each value comes back under its own key, though no two were alive at
+// once while they were encoded.
+static void temporaries(void) {
+    NSError *error = nil;
+    NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:[Passing new] requiringSecureCoding:NO error:&error];
+    NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:archive error:NULL];
+    unarchiver.requiresSecureCoding = NO;
+    Passing *decoded = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    say([NSString stringWithFormat:@"temporaries: %lu values, error %@ %@", (unsigned long)decoded.values.count, error, unarchiver.error]);
+    int equal = 0;
+    for (int index = 0; index < (int)decoded.values.count; index++) {
+        id value = decoded.values[index];
+        BOOL same = [value isEqual:temporary(index)];
+        equal += same;
+        say([NSString stringWithFormat:@"value%d: %@, equal %d", index, shown(value), same]);
+    }
+    say([NSString stringWithFormat:@"temporaries equal: %d of %d", equal, TemporaryCount]);
+}
+
 static NSDateComponents *archived(NSDateComponents *components) {
     NSError *error = nil;
     NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:components requiringSecureCoding:YES error:&error];
@@ -319,6 +395,7 @@ int main(int argc, char *argv[]) {
         propertyLists();
         archives();
         foreignClasses();
+        temporaries();
         dateComponents();
     }
     return 0;

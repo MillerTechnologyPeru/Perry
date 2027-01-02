@@ -781,6 +781,10 @@ final class ArchiverStorage {
     var top: [String: ArchiveValue] = [:]
     /// The fields of the objects being encoded, innermost last.
     var fields: [[String: ArchiveValue]] = []
+    /// The UIDs of the objects encoded, by address. Each object is retained
+    /// for as long as the archiver lives, as Darwin's archiver keeps the
+    /// ones it has encoded: one freed meanwhile would leave its UID to the
+    /// next object made at its address.
     var uids: [UnsafeMutableRawPointer: Int] = [:]
     var classUIDs: [[String]: Int] = [:]
     /// The UIDs set aside for objects only encoded conditionally so far:
@@ -802,6 +806,7 @@ final class ArchiverStorage {
     }
 
     deinit {
+        for object in uids.keys { ObjC.release(object) }
         ObjC.release(encoded)
         ObjC.release(output)
         ObjC.release(failure)
@@ -809,6 +814,12 @@ final class ArchiverStorage {
 
     func set(_ key: String, _ value: ArchiveValue) {
         if fields.isEmpty { top[key] = value } else { fields[fields.count - 1][key] = value }
+    }
+
+    /// Gives an object its UID, keeping the object.
+    func setUID(_ uid: Int, of object: UnsafeMutableRawPointer) {
+        guard uids.updateValue(uid, forKey: object) == nil else { return }
+        _ = ObjC.retain(object)
     }
 
     func classUID(_ names: [String]) -> Int {
@@ -908,7 +919,7 @@ enum Archivers {
         }
         if object != original {
             if let uid = storage.uids[object] {
-                storage.uids[original] = uid
+                storage.setUID(uid, of: original)
                 return .uid(uid)
             }
         }
@@ -919,8 +930,8 @@ enum Archivers {
             index = storage.objects.count
             storage.objects.append(.null)
         }
-        storage.uids[original] = index
-        storage.uids[object] = index
+        storage.setUID(index, of: original)
+        storage.setUID(index, of: object)
         // Plain values sit in $objects as themselves.
         let plain: ArchiveValue?
         if ObjC.isKind(object, of: Numbers.numberClass), !DecimalNumbers.isDecimalNumber(object) {
