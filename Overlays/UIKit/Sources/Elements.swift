@@ -43,6 +43,30 @@ extension UIKeyCommand {
   }
 }
 
+@available(iOS 13.0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+extension UICommand {
+  @_disfavoredOverload @_Concurrency.MainActor @preconcurrency convenience public init(title: Swift.String = "", image: UIImage? = nil, action: ObjectiveC.Selector, propertyList: Any? = nil, alternates: [UICommandAlternate] = [], discoverabilityTitle: Swift.String? = nil, attributes: UIMenuElement.Attributes = [], state: UIMenuElement.State = .off) {
+    // Perry's commands have no alternates.
+    self.init(_perryTitle: title, image: image, action: action, propertyList: propertyList)
+    self.discoverabilityTitle = discoverabilityTitle
+    self.attributes = attributes
+    self.state = state
+  }
+}
+
+@available(iOS 16.0, *)
+@available(tvOS, unavailable)
+@available(watchOS, unavailable)
+extension UIEditMenuConfiguration {
+  /// A nil identifier gets one of its own.
+  @_Concurrency.MainActor @preconcurrency convenience public init(identifier: Swift.AnyHashable?, sourcePoint: CoreFoundation.CGPoint) {
+    let object: any NSCopying = identifier.flatMap { ($0.base as AnyObject) as? any NSCopying } ?? NSUUID()
+    self.init(__perryIdentifier: object, sourcePoint: sourcePoint)
+  }
+}
+
 // MARK: - Bar button items
 
 @available(iOS 14.0, tvOS 14.0, *)
