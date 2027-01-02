@@ -1,0 +1,4 @@
+-Xlinker
+-weak_framework
+-Xlinker
+SwiftUICore
