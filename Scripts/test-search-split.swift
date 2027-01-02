@@ -1,4 +1,4 @@
-// On Linux: swiftc Overlays/SwiftUI/Sources/HSplitView.swift Scripts/test-search-split.swift -o /tmp/test-search-split
+// On Linux: swiftc Darwin/Frameworks/SwiftUI/Sources/SwiftUI/Compat/HSplitView.swift Scripts/test-search-split.swift -o /tmp/test-search-split
 import Foundation
 
 @main
