@@ -86,6 +86,28 @@ if [ "$module" = AppKit ]; then
     flags+=(-I .build/perry-frameworks -F "$out" -framework DeveloperToolsSupport)
 fi
 
+# The modules in <Module>/SDKInterfaces, one a line, are parts of others as
+# the SDK's interfaces have it (SwiftUICore of SwiftUI), which the compiler
+# lets no source file import, nor the linker link to any library but those
+# its stub names. Each is read from copies that don't say so.
+if [ -f "$src/SDKInterfaces" ]; then
+    triple=$(printf '%s' "$target" | sed -E 's/(ios|macos)[0-9.]+/\1/')
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        interfaces=$sdk/System/Library/Frameworks/$name.framework/Modules/$name.swiftmodule
+        interface=$interfaces/$triple.swiftinterface
+        [ -f "$interface" ] || interface=$interfaces/${triple/#arm64-/arm64e-}.swiftinterface
+        [ -f "$interface" ] || { echo "$interface: no such interface in the SDK" >&2; exit 1; }
+        mkdir -p "$work/interfaces/$name.swiftmodule"
+        sed 's/ -public-module-name [^ ]*//; s/-target arm64e-/-target arm64-/' "$interface" \
+            > "$work/interfaces/$name.swiftmodule/$triple.swiftinterface"
+        mkdir -p "$work/stubs/$name.framework"
+        awk '/^[a-z]/ { skip = /^allowable-clients:/ } !skip' \
+            "$sdk/System/Library/Frameworks/$name.framework/$name.tbd" > "$work/stubs/$name.framework/$name.tbd"
+    done < "$src/SDKInterfaces"
+    flags+=(-I "$work/interfaces" -Xlinker "-F$work/stubs")
+fi
+
 # Mac Catalyst's frameworks and Swift modules are under the macOS SDK's
 # System/iOSSupport, where its libraries are installed too.
 install=/usr/lib/swift

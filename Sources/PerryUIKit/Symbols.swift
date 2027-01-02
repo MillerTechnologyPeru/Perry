@@ -95,6 +95,9 @@ enum Symbols {
     }
     nonisolated(unsafe) private static var reported: Set<String> = []
 
+    /// The arrowhead, pointing up and to the right, of the location symbols.
+    private static let locationArrow: [(CGFloat, CGFloat)] = [(20.5, 3.5), (3.5, 10.7), (11.6, 12.4), (13.3, 20.5)]
+
     /// Strokes and fills in the 24-point square.
     struct Pen {
         let context: CGRef
@@ -284,6 +287,8 @@ enum Symbols {
             pen.stroke([(12, 15), (12, 2.5)])
             pen.stroke([(8, 6.5), (12, 2.5), (16, 6.5)])
         },
+        "location": { $0.stroke(locationArrow, closed: true) },
+        "location.fill": { $0.fill(locationArrow); $0.stroke(locationArrow, closed: true) },
         // A map pin: its round head with a dot, tapering to a point.
         "mappin": { pen in
             pen.circle(12, 9, 6)

@@ -322,6 +322,15 @@ int main(void) {
         say([NSString stringWithFormat:@"notes: %@, class %@, entity %@", ordered(notes, @"text"),
              NSStringFromClass([notes.firstObject class]), [notes.firstObject entity].name]);
 
+        // MARK: What a fetch can return
+        NSMutableArray<NSString *> *results = [NSMutableArray array];
+        for (NSString *name in @[@"NSManagedObject", @"NSManagedObjectID", @"NSDictionary", @"NSNumber", @"NSString", @"NSArray"]) {
+            BOOL conforms = [NSClassFromString(name) conformsToProtocol:@protocol(NSFetchRequestResult)];
+            [results addObject:[NSString stringWithFormat:@"%@ %d", name, conforms]];
+        }
+        say([NSString stringWithFormat:@"fetch results: %@, a note %d", [results componentsJoinedByString:@", "],
+             [notes.firstObject conformsToProtocol:@protocol(NSFetchRequestResult)]]);
+
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         say([NSString stringWithFormat:@"saves %lu", (unsigned long)saves]);
     }

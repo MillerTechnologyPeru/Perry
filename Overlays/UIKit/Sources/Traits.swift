@@ -448,6 +448,19 @@ extension UIKit.UIMutableTraits {
   }
 }
 
+/// Whether content may be brighter than white: SwiftUI's hosting views set it.
+@available(iOS 17.0, tvOS 17.0, *)
+struct _UITraitHeadroomUsage : UIKit.UITraitDefinition {
+  static let defaultValue: _UIHDRHeadroomUsage = .init(rawValue: -1)!
+}
+@available(iOS 17.0, tvOS 17.0, *)
+extension UIKit.UIMutableTraits {
+  public var _headroomUsage: _UIHDRHeadroomUsage {
+    get { self[_UITraitHeadroomUsage.self] }
+    set { self[_UITraitHeadroomUsage.self] = newValue }
+  }
+}
+
 @available(iOS 17.0, tvOS 17.0, *)
 extension UITraitCollection {
   /// The collection with `mutations` made: its traits Perry's

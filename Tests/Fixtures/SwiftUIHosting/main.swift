@@ -106,6 +106,7 @@ import Combine
     var selection = 0
     var caption = "First"
     var renderedCaption = ""
+    var labelFrame = CGRect.null
 }
 
 private struct Content: View {
@@ -136,6 +137,21 @@ private struct Content: View {
     }
 }
 
+private struct Caption: View {
+    @ObservedObject var probe: Probe
+
+    var body: some View {
+        Text(probe.caption)
+            .frame(width: 200, height: 100)
+            .background(GeometryReader { space in
+                Color.clear.onAppear { probe.labelFrame = space.frame(in: .global) }
+            })
+            .opacity(0.9)
+            // A curve that isn't a spring, for the text as it changes.
+            .animation(.easeInOut(duration: 0.2), value: probe.caption)
+    }
+}
+
 @MainActor private final class Delegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
@@ -151,6 +167,15 @@ private struct Content: View {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
         window.rootViewController = host
         self.window = window
+        // A button's label: text centered in a space larger than it, under an effect.
+        let label = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+        label.rootViewController = UIHostingController(rootView: Caption(probe: probe))
+        label.isHidden = false
+        // A sheet's background.
+        let material = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+        material.rootViewController = UIHostingController(
+            rootView: Color.clear.frame(width: 200, height: 100).background(.ultraThinMaterial))
+        material.isHidden = false
         window.makeKeyAndVisible()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -161,6 +186,13 @@ private struct Content: View {
             require(probe.appeared && probe.drewCanvas, "UIKit content or Canvas did not draw")
             let image = ImageRenderer(content: Rectangle().fill(.red).frame(width: 24, height: 16)).cgImage
             require(image?.width == 24 && image?.height == 16, "ImageRenderer returned the wrong size")
+
+            self.checkCentered(label, in: probe.labelFrame)
+
+            let backdrop = self.descendants(of: material).first { "\(type(of: $0.layer))".contains("CABackdropLayer") }
+            require(backdrop?.layer.filters?.isEmpty == false && backdrop?.bounds.size == CGSize(width: 200, height: 100),
+                    "The material has no backdrop: \(backdrop.map { "\($0)" } ?? "nothing")")
+            require(UIImage(systemName: "location") != nil, "The location symbol has no drawing")
 
             let views = self.descendants(of: window)
             guard let picker = views.compactMap({ $0 as? UISegmentedControl }).first else {
@@ -178,12 +210,20 @@ private struct Content: View {
                 probe.caption = "Updated"
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     require(probe.renderedCaption == "Updated", "Manual ObservableObject change did not update SwiftUI")
+                    self.checkCentered(label, in: probe.labelFrame)
                     print("SwiftUI UIKit smoke passed")
                     exit(0)
                 }
             }
         }
         return true
+    }
+
+    private func checkCentered(_ label: UIWindow, in space: CGRect) {
+        let text = descendants(of: label).first { "\(type(of: $0))".contains("CGDrawingView") }
+        let middle = text.map { $0.convert(CGPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: label) }
+        require(middle.map { abs($0.x - space.midX) < 2 && abs($0.y - space.midY) < 2 } ?? false,
+                "Centered text was drawn about \(middle.map { "\($0)" } ?? "nothing"), in \(space)")
     }
 
     private func descendants(of view: UIView) -> [UIView] {
