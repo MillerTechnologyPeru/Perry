@@ -2,7 +2,8 @@
 // 480x360 tree that uses one family of CALayer features (masks, shadows,
 // gradients, text, image contents, transforms, ordering and opacity,
 // corners, shapes, replicators, GL frames). Perry's tests composite each
-// and check the frame.
+// and check the frame. The changed-masks and scrolled-masks scenes reach the
+// masks scene's frame, or move about it, by changing layers already shown.
 //
 // PRISM_SCENE names the scene to show (default basics); PRISM_SECONDS, when
 // set, is how long it stays up before the app exits. A class or method the
@@ -142,6 +143,59 @@ static void masks(CALayer *root) {
     inner.mask = innerMask;
     [clip addSublayer:inner];
     [root addSublayer:clip];
+}
+
+static void after(double seconds, void (^change)(void)) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        change();
+        [CATransaction commit];
+    });
+}
+
+// The masks scene, reached by changes: its layers start out of sight and
+// wrong in one way each, move into place, and are then put right, so each
+// change must show in an image already drawn.
+static void changedMasks(CALayer *root) {
+    masks(root);
+    NSArray<CALayer *> *layers = [root.sublayers copy];
+    for (CALayer *l in layers) l.position = CGPointMake(l.position.x, l.position.y + 600);
+    CALayer *stripe = layers[0].sublayers[0], *roundMask = layers[1].mask, *inner = layers[4].sublayers[0];
+    CAGradientLayer *fade = (CAGradientLayer *)layers[2].mask;
+    CAShapeLayer *circle = (CAShapeLayer *)layers[3].mask;
+    CGColorRef blue = CGColorRetain(stripe.backgroundColor);
+    CGPathRef path = CGPathRetain(circle.path);
+    NSArray *colors = fade.colors;
+    CGPoint place = roundMask.position;
+    CALayer *extra = box(CGRectMake(40, 40, 60, 60), rgb(0, 1, 0));
+    stripe.backgroundColor = rgb(0, 1, 0);
+    roundMask.position = CGPointMake(place.x + 30, place.y);
+    fade.colors = @[(__bridge id)rgba(0, 0, 0, 1), (__bridge id)rgba(0, 0, 0, 1)];
+    circle.path = ellipse(CGRectMake(40, 10, 30, 100));
+    [inner addSublayer:extra];
+    after(0.5, ^{
+        for (CALayer *l in layers) l.position = CGPointMake(l.position.x, l.position.y - 600);
+    });
+    after(1.2, ^{
+        stripe.backgroundColor = blue;
+        roundMask.position = place;
+        fade.colors = colors;
+        circle.path = path;
+        [extra removeFromSuperlayer];
+    });
+}
+
+// The masks scene moving up and down, changing nothing within the layers.
+static void scrolledMasks(CALayer *root) {
+    masks(root);
+    NSArray<CALayer *> *layers = [root.sublayers copy];
+    for (int step = 0; step < 100; step++) {
+        CGFloat by = step % 20 < 10 ? 7.3 : -7.3;
+        after(0.3 + step * 0.02, ^{
+            for (CALayer *l in layers) l.position = CGPointMake(l.position.x, l.position.y + by);
+        });
+    }
 }
 
 static void shadows(CALayer *root) {
@@ -621,6 +675,7 @@ static void frames(CALayer *root) {
 static BOOL build(NSString *name, CALayer *root) {
     NSDictionary<NSString *, void (^)(CALayer *)> *scenes = @{
         @"basics": ^(CALayer *l) { basics(l); }, @"masks": ^(CALayer *l) { masks(l); },
+        @"changed-masks": ^(CALayer *l) { changedMasks(l); }, @"scrolled-masks": ^(CALayer *l) { scrolledMasks(l); },
         @"shadows": ^(CALayer *l) { shadows(l); }, @"gradients": ^(CALayer *l) { gradients(l); },
         @"texts": ^(CALayer *l) { texts(l); }, @"contents": ^(CALayer *l) { contents(l); },
         @"transforms": ^(CALayer *l) { transforms(l); }, @"ordering": ^(CALayer *l) { ordering(l); },
