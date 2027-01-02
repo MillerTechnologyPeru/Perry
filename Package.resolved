@@ -1,5 +1,5 @@
 {
-  "originHash" : "bac6e123cf08f2da9e179498d467f9ffdeebf81c1d99aa4aeb43bb59de08736e",
+  "originHash" : "5f0b9fb43ad90686e2f80a513084e217614f463d2cbb752c18bcdae913ea3a6e",
   "pins" : [
     {
       "identity" : "android",
@@ -79,7 +79,7 @@
       "location" : "https://github.com/PureSwift/Graphite.git",
       "state" : {
         "branch" : "master",
-        "revision" : "9cbf0ffc09a3e44e90b3600be59f414677e0f218"
+        "revision" : "744d797cede207efe86860412612822d1e6b5234"
       }
     },
     {
@@ -383,8 +383,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PureSwift/swift-text.git",
       "state" : {
-        "revision" : "800908544d67d8660cfe78415c53b107e88468b5",
-        "version" : "0.1.16"
+        "revision" : "b8f62d67b12dadf41e3abafd23e283c197fa757d",
+        "version" : "0.1.18"
       }
     },
     {
